@@ -1,14 +1,4 @@
 #!/usr/bin/env python3
-"""Writes YCSB A/B/C traces with the official YCSB client.
-
-Downloads YCSB into this directory first if it is not there yet.
-
-Every trace file is a list of operations, each two little-endian uint64:
-type (0 read, 1 update, 2 insert) and key. No header.
-
-traces/load.bin: the load phase (all inserts), shared by all workloads.
-traces/<w>_<host>.bin: the run phase of workload w for host 0 / 1.
-"""
 
 import struct
 import subprocess
