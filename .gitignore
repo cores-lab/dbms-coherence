@@ -1,0 +1,4 @@
+bin/
+data/
+ycsb/ycsb-*/
+ycsb/traces/
