@@ -52,7 +52,7 @@ def load(path):
 
 def print_table(runs):
     print(
-        "| workload | placement | CC_H % | median ms | min–max ms " "| rel. to all-HW |"
+        "| workload | placement | CC_H % | median ms | min–max ms | rel. to all-HW |"
     )
     print("|---|---|---|---|---|---|")
     for w in WORKLOADS:

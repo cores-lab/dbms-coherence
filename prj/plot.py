@@ -59,7 +59,7 @@ def load(path):
 
 
 def print_table(runs):
-    print("| query | placement | CC_H % | median ms | min–max ms " "| rel. to all-HW |")
+    print("| query | placement | CC_H % | median ms | min-max ms | rel. to all-HW |")
     print("|---|---|---|---|---|---|")
     for q in QUERIES:
         if (3, q) not in runs:
@@ -72,7 +72,7 @@ def print_table(runs):
             med = statistics.median(ns)
             print(
                 f"| {q} | {p} | {PLACEMENTS[p]:.4f} | {med / 1e6:.1f} | "
-                f"{min(ns) / 1e6:.1f}–"
+                f"{min(ns) / 1e6:.1f}-"
                 f"{max(ns) / 1e6:.1f} | {full / med:.3f} |"
             )
 

@@ -1,4 +1,3 @@
-#include <chrono>
 #include <cstdio>
 #include <vector>
 
@@ -104,8 +103,7 @@ void verify_main(DeltaMerge &column, std::vector<uint32_t> const &prefill,
 int main(int argc, char **argv)
 {
     BUG_ON(argc != 2);
-    BUG_ON((argv[1][0] != '0' && argv[1][0] != '1') || argv[1][1] != '\0');
-    uint8_t id = argv[1][0] - '0';
+    uint8_t id = parse_id(argv[1]);
 
     std::vector<uint32_t> prefill = prefill_values();
     std::vector<std::vector<uint32_t>> parts = append_values();
@@ -113,35 +111,34 @@ int main(int argc, char **argv)
     pin_cpu(id);
     void *base = map_memory(id, DeltaMerge::footprint());
     DeltaMerge column(base, id);
-    barrier();
+    sync_hosts();
 
     if (id == 1)
         column.prefill(prefill);
-    barrier();
+    sync_hosts();
 
     std::vector<DeltaMerge::Query> queries;
     queries.reserve(MERGES);
-    auto start = std::chrono::steady_clock::now();
-    for (uint32_t m = 0; m < MERGES; ++m)
-    {
-        if (id == 0)
+    int64_t ns = time_ns([&] {
+        for (uint32_t m = 0; m < MERGES; ++m)
         {
-            column.append(m, parts[m]);
-            queries.push_back(column.query());
+            if (id == 0)
+            {
+                column.append(m, parts[m]);
+                queries.push_back(column.query());
+            }
+            else
+            {
+                column.merge(m);
+            }
         }
-        else
-        {
-            column.merge(m);
-        }
-    }
-    auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::steady_clock::now() - start);
-    barrier();
+    });
+    sync_hosts();
 
     if (id == 0)
         verify_queries(queries, prefill, parts);
     else
         verify_main(column, prefill, parts);
-    std::printf("%ld\n", ns.count());
+    std::printf("%ld\n", ns);
     unmap_memory();
 }

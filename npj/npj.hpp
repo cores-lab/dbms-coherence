@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <immintrin.h>
-#include <utility>
 #include <vector>
 
 #include "../common.hpp"
@@ -15,14 +14,6 @@
 #ifndef PLACEMENT
 #define PLACEMENT 3
 #endif
-
-struct Result
-{
-    uint64_t matches = 0;
-    uint64_t checksum = 0; // sum of r.payload + s.payload over the matches
-
-    bool operator==(Result const &) const = default;
-};
 
 class HashJoin
 {
@@ -44,15 +35,6 @@ public:
         size_t r_in = page_round(r_rows * sizeof(Tuple));
         size_t s_in = page_round(s_rows * sizeof(Tuple));
         return sync + table + pool + r_in + s_in;
-    }
-
-    // The own rows [begin, end) of an input, split on a line.
-    static std::pair<uint64_t, uint64_t> half(uint64_t rows, uint8_t id)
-    {
-        uint64_t split = std::min(rows, line_round(rows / 2));
-        if (id == 0)
-            return {0, split};
-        return {split, rows};
     }
 
     HashJoin(void *base, uint8_t id, uint64_t r_rows, uint64_t s_rows)
@@ -90,7 +72,7 @@ public:
     {
         auto [r_begin, r_end] = half(_r_rows, _id);
         auto [s_begin, s_end] = half(_s_rows, _id);
-        if constexpr (PLACEMENT < 3)
+        if constexpr (!INPUT_HW)
         {
             invalidate(_r_in + r_begin, (r_end - r_begin) * sizeof(Tuple));
             invalidate(_s_in + s_begin, (s_end - s_begin) * sizeof(Tuple));
@@ -99,17 +81,17 @@ public:
         // Build: insert the own R tuples, publish the own overflow count.
         for (uint64_t i = r_begin; i < r_end; ++i)
             insert(_r_in[i]);
-        store_sync(_sync->overflow[_id], _used);
-        barrier();
+        store_line<SYNC_HW>(_sync->overflow[_id], _used);
+        barrier<SYNC_HW>(_sync->arrived, _id, ++_epoch);
 
         // Probe: the whole table changed during the build, so invalidate it
         // once, then read it freely.
-        if constexpr (PLACEMENT < 2)
+        if constexpr (!TABLE_HW)
         {
             invalidate(_table, _buckets * sizeof(Bucket));
             for (uint8_t t = 0; t < 2; ++t)
             {
-                uint64_t used = load_sync(_sync->overflow[t]);
+                uint64_t used = load_line<SYNC_HW>(_sync->overflow[t]);
                 invalidate(_pool + t * _pool_size, used * sizeof(Bucket));
             }
         }
@@ -138,14 +120,10 @@ public:
     }
 
 private:
-    static constexpr size_t PAGE = 4096;
-    static constexpr uint64_t LINE_TUPLES = LINE / sizeof(Tuple);
+    static constexpr bool SYNC_HW = PLACEMENT >= 1;
+    static constexpr bool TABLE_HW = PLACEMENT >= 2;
+    static constexpr bool INPUT_HW = PLACEMENT >= 3;
     static constexpr uint64_t POOL_DIV = 16; // overflow buckets per host
-
-    struct alignas(LINE) Line
-    {
-        uint64_t word;
-    };
 
     struct alignas(LINE) Bucket
     {
@@ -154,8 +132,8 @@ private:
         Tuple tuples[BUCKET_TUPLES];
     };
 
-    // lock is used at PLACEMENT >= 1, flag and turn (a Peterson lock)
-    // at PLACEMENT 0.
+    // lock is used if the sync lines are in HW, flag and turn (a Peterson
+    // lock) if they are in SW.
     struct Stripe
     {
         Line lock;
@@ -187,16 +165,6 @@ private:
     uint64_t _used = 0; // own overflow buckets
     uint64_t _epoch = 0;
 
-    static constexpr size_t page_round(size_t bytes)
-    {
-        return (bytes + PAGE - 1) / PAGE * PAGE;
-    }
-
-    static constexpr uint64_t line_round(uint64_t rows)
-    {
-        return (rows + LINE_TUPLES - 1) / LINE_TUPLES * LINE_TUPLES;
-    }
-
     uint32_t bucket(uint32_t key) const
     {
         return hash(key) >> _shift;
@@ -212,7 +180,7 @@ private:
         Bucket *line = &_table[b];
         while (true)
         {
-            if constexpr (PLACEMENT < 2)
+            if constexpr (!TABLE_HW)
                 invalidate(line, sizeof(Bucket));
             if (line->count < BUCKET_TUPLES)
             {
@@ -246,30 +214,20 @@ private:
 
     void flush_bucket(Bucket const *line)
     {
-        if constexpr (PLACEMENT < 2)
+        if constexpr (!TABLE_HW)
             flush(line, sizeof(Bucket));
-    }
-
-    void peterson_lock(Stripe &s)
-    {
-        uint64_t other = 1 - _id;
-        store_sync(s.flag[_id], 1);
-        store_sync(s.turn, other);
-        _mm_mfence();
-        while (load_sync(s.flag[other]) == 1 && load_sync(s.turn) == other)
-            _mm_pause();
     }
 
     void lock(Stripe &s)
     {
-        if constexpr (PLACEMENT >= 1)
+        if constexpr (SYNC_HW)
         {
             while (read_now(&s.lock.word) != 0 || !cas(&s.lock.word, 0, 1))
                 _mm_pause();
         }
         else
         {
-            peterson_lock(s);
+            peterson_lock(s.flag, s.turn, _id);
         }
     }
 
@@ -277,34 +235,9 @@ private:
     // them.
     void unlock(Stripe &s)
     {
-        if constexpr (PLACEMENT >= 1)
+        if constexpr (SYNC_HW)
             write_now(&s.lock.word, 0);
         else
-            store_sync(s.flag[_id], 0);
-    }
-
-    // Arrives and waits for the other host.
-    void barrier()
-    {
-        ++_epoch;
-        store_sync(_sync->arrived[_id], _epoch);
-        while (load_sync(_sync->arrived[1 - _id]) < _epoch)
-            _mm_pause();
-    }
-
-    static uint64_t load_sync(Line &line)
-    {
-        if constexpr (PLACEMENT >= 1)
-            return read_now(&line.word);
-        else
-            return invalidate_load(&line.word);
-    }
-
-    static void store_sync(Line &line, uint64_t val)
-    {
-        if constexpr (PLACEMENT >= 1)
-            write_now(&line.word, val);
-        else
-            store_flush(&line.word, val);
+            peterson_unlock(s.flag, _id);
     }
 };

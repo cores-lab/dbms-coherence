@@ -84,9 +84,9 @@ public:
         uint32_t part = m % 2;
         wait_for(_ctrl->state[part], FREE);
         std::copy(values.begin(), values.end(), _part[part]);
-        if constexpr (PLACEMENT < 2)
+        if constexpr (!PART_HW)
             flush(_part[part], PART_BYTES);
-        store_ctrl(_ctrl->state[part], SEALED);
+        store_line<CTRL_HW>(_ctrl->state[part], SEALED);
     }
 
     // Counts the rows of the published main with values in query_range(g),
@@ -96,9 +96,9 @@ public:
     {
         while (true)
         {
-            uint32_t b = load_ctrl(_ctrl->published) & 1;
+            uint32_t b = load_line<CTRL_HW>(_ctrl->published) & 1;
             Meta &meta = _ctrl->main[b];
-            uint64_t ver = load_ctrl(meta.version);
+            uint64_t ver = load_line<CTRL_HW>(meta.version);
             if (ver & 1)
             {
                 _mm_pause();
@@ -106,17 +106,18 @@ public:
             }
             // Clamped in case the metadata is torn; the version check
             // catches it.
-            uint32_t rows = std::min<uint64_t>(load_ctrl(meta.rows),
+            uint32_t rows = std::min<uint64_t>(load_line<CTRL_HW>(meta.rows),
                                                FINAL_ROWS);
-            uint32_t n = std::min<uint64_t>(load_ctrl(meta.dict_size), DOMAIN);
-            uint64_t g = load_ctrl(meta.generation);
+            uint32_t n = std::min<uint64_t>(
+                load_line<CTRL_HW>(meta.dict_size), DOMAIN);
+            uint64_t g = load_line<CTRL_HW>(meta.generation);
             uint32_t const *dict = _dict[b];
             uint32_t const *ids = _ids[b];
             if (_last_seen[b] != ver)
             {
-                if constexpr (PLACEMENT < 3)
+                if constexpr (!DICT_HW)
                     invalidate(dict, n * sizeof(uint32_t));
-                if constexpr (PLACEMENT < 4)
+                if constexpr (!IDS_HW)
                     invalidate(ids, rows * sizeof(uint32_t));
             }
 
@@ -129,7 +130,7 @@ public:
                 count += ids[row] - id_lo < id_hi - id_lo;
 
             std::atomic_thread_fence(std::memory_order_acquire);
-            if (load_ctrl(meta.version) == ver)
+            if (load_line<CTRL_HW>(meta.version) == ver)
             {
                 _last_seen[b] = ver;
                 return {g, count};
@@ -161,10 +162,10 @@ public:
         flush(_ids[0], _rows * sizeof(uint32_t));
 
         Meta &meta = _ctrl->main[0];
-        store_ctrl(meta.rows, _rows);
-        store_ctrl(meta.dict_size, _dict_size);
-        store_ctrl(meta.generation, 0);
-        store_ctrl(_ctrl->published, 0);
+        store_line<CTRL_HW>(meta.rows, _rows);
+        store_line<CTRL_HW>(meta.dict_size, _dict_size);
+        store_line<CTRL_HW>(meta.generation, 0);
+        store_line<CTRL_HW>(_ctrl->published, 0);
     }
 
     // Merges sealed partition m % 2 into the other main buffer, publishes it
@@ -175,7 +176,7 @@ public:
         uint32_t part = m % 2;
         wait_for(_ctrl->state[part], SEALED);
         uint32_t const *src = _part[part];
-        if constexpr (PLACEMENT < 2)
+        if constexpr (!PART_HW)
             invalidate(src, PART_BYTES);
         std::fill(_present.begin(), _present.end(), 0);
         for (uint32_t k = 0; k < PART_ROWS; ++k)
@@ -187,7 +188,8 @@ public:
 
         uint32_t next = 1 - _buffer;
         Meta &meta = _ctrl->main[next];
-        store_ctrl(meta.version, ++_version[next]); // odd: readers retry
+        // Odd version: readers retry.
+        store_line<CTRL_HW>(meta.version, ++_version[next]);
 
         std::atomic_signal_fence(std::memory_order_seq_cst);
 
@@ -229,16 +231,16 @@ public:
         _rows += PART_ROWS;
         _dict_size = n;
         ++_generation;
-        if constexpr (PLACEMENT < 3)
+        if constexpr (!DICT_HW)
             flush(new_dict, _dict_size * sizeof(uint32_t));
-        if constexpr (PLACEMENT < 4)
+        if constexpr (!IDS_HW)
             flush(new_ids, _rows * sizeof(uint32_t));
-        store_ctrl(meta.rows, _rows);
-        store_ctrl(meta.dict_size, _dict_size);
-        store_ctrl(meta.generation, _generation);
-        store_ctrl(meta.version, ++_version[next]); // even again
-        store_ctrl(_ctrl->published, next);
-        store_ctrl(_ctrl->state[part], FREE);
+        store_line<CTRL_HW>(meta.rows, _rows);
+        store_line<CTRL_HW>(meta.dict_size, _dict_size);
+        store_line<CTRL_HW>(meta.generation, _generation);
+        store_line<CTRL_HW>(meta.version, ++_version[next]); // even again
+        store_line<CTRL_HW>(_ctrl->published, next);
+        store_line<CTRL_HW>(_ctrl->state[part], FREE);
     }
 
     // After the run: the published main is the one host 1 built, its
@@ -248,10 +250,10 @@ public:
     {
         BUG_ON(_id != 1);
         Meta &meta = _ctrl->main[_buffer];
-        BUG_ON(load_ctrl(_ctrl->published) != _buffer);
-        BUG_ON(load_ctrl(meta.rows) != _rows || _rows != FINAL_ROWS);
-        BUG_ON(load_ctrl(meta.dict_size) != _dict_size);
-        BUG_ON(load_ctrl(meta.generation) != MERGES);
+        BUG_ON(load_line<CTRL_HW>(_ctrl->published) != _buffer);
+        BUG_ON(load_line<CTRL_HW>(meta.rows) != _rows || _rows != FINAL_ROWS);
+        BUG_ON(load_line<CTRL_HW>(meta.dict_size) != _dict_size);
+        BUG_ON(load_line<CTRL_HW>(meta.generation) != MERGES);
 
         uint32_t const *dict = _dict[_buffer];
         for (uint32_t k = 1; k < _dict_size; ++k)
@@ -271,7 +273,10 @@ public:
     }
 
 private:
-    static constexpr size_t PAGE = 4096;
+    static constexpr bool CTRL_HW = PLACEMENT >= 1;
+    static constexpr bool PART_HW = PLACEMENT >= 2;
+    static constexpr bool DICT_HW = PLACEMENT >= 3;
+    static constexpr bool IDS_HW = PLACEMENT >= 4;
     static constexpr size_t PART_BYTES = PART_ROWS * sizeof(uint32_t);
     static constexpr size_t DICT_BYTES = DOMAIN * sizeof(uint32_t);
     static constexpr size_t IDS_BYTES = FINAL_ROWS * sizeof(uint32_t);
@@ -280,11 +285,6 @@ private:
     {
         FREE = 0,
         SEALED = 1
-    };
-
-    struct alignas(LINE) Line
-    {
-        uint64_t word;
     };
 
     // Per main buffer.
@@ -328,30 +328,9 @@ private:
     std::vector<uint32_t> _value_to_new; // their ids in the new dictionary
     std::vector<uint32_t> _old_to_new;   // the new id of every old id
 
-    static constexpr size_t page_round(size_t bytes)
-    {
-        return (bytes + PAGE - 1) / PAGE * PAGE;
-    }
-
-    static uint64_t load_ctrl(Line &line)
-    {
-        if constexpr (PLACEMENT >= 1)
-            return read_now(&line.word);
-        else
-            return invalidate_load(&line.word);
-    }
-
-    static void store_ctrl(Line &line, uint64_t val)
-    {
-        if constexpr (PLACEMENT >= 1)
-            write_now(&line.word, val);
-        else
-            store_flush(&line.word, val);
-    }
-
     static void wait_for(Line &line, uint64_t val)
     {
-        while (load_ctrl(line) != val)
+        while (load_line<CTRL_HW>(line) != val)
             _mm_pause();
     }
 

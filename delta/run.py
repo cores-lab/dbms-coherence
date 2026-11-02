@@ -37,7 +37,7 @@ def run_once(placement):
         out, _ = proc.communicate(timeout=TIMEOUT)
         if proc.returncode != 0:
             sys.exit(
-                f"placement {placement} host {host} failed " f"({proc.returncode})"
+                f"placement {placement} host {host} failed ({proc.returncode})"
             )
         ns.append(int(out))
     return ns
@@ -55,7 +55,7 @@ def main():
             for repeat in range(-WARMUPS, REPEATS):
                 ns = run_once(placement)
                 print(
-                    f"placement={placement} rep={repeat:<3} " f"ns={ns[0]},{ns[1]}",
+                    f"placement={placement} rep={repeat:<3} ns={ns[0]},{ns[1]}",
                     flush=True,
                 )
                 if repeat < 0:

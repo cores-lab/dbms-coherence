@@ -1,4 +1,3 @@
-#include <chrono>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -49,8 +48,7 @@ void verify(BpTree &tree, std::vector<Op> const &load)
 int main(int argc, char **argv)
 {
     BUG_ON(argc != 3);
-    BUG_ON((argv[1][0] != '0' && argv[1][0] != '1') || argv[1][1] != '\0');
-    uint8_t id = argv[1][0] - '0';
+    uint8_t id = parse_id(argv[1]);
     std::string workload = argv[2];
 
     std::vector<Op> load = read_trace("load.bin");
@@ -59,23 +57,20 @@ int main(int argc, char **argv)
     pin_cpu(id);
     void *base = map_memory(id, BpTree::footprint());
     BpTree tree(base, id);
-    barrier();
+    sync_hosts();
 
     prefill(tree, load, id);
-    barrier();
+    sync_hosts();
 
     uint64_t val;
     for (Op const &op : trace)
         tree.lookup(op.key, &val);
-    barrier();
+    sync_hosts();
 
-    auto start = std::chrono::steady_clock::now();
-    run(tree, trace);
-    auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::steady_clock::now() - start);
-    barrier();
+    int64_t ns = time_ns([&] { run(tree, trace); });
+    sync_hosts();
 
     verify(tree, load);
-    std::printf("%ld\n", ns.count());
+    std::printf("%ld\n", ns);
     unmap_memory();
 }

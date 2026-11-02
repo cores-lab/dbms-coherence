@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cstdio>
 #include <numeric>
 #include <string>
@@ -112,8 +111,7 @@ void verify(Table &table, Traces const &traces)
 int main(int argc, char **argv)
 {
     BUG_ON(argc != 2);
-    BUG_ON((argv[1][0] != '0' && argv[1][0] != '1') || argv[1][1] != '\0');
-    uint8_t id = argv[1][0] - '0';
+    uint8_t id = parse_id(argv[1]);
 
     Traces traces = to_records();
     std::vector<Access> const &trace = traces[id];
@@ -121,22 +119,19 @@ int main(int argc, char **argv)
     pin_cpu(id);
     void *base = map_memory(id, Table::footprint());
     Table table(base, id);
-    barrier();
+    sync_hosts();
 
     table.init();
-    barrier();
+    sync_hosts();
 
     for (Access const &a : trace)
         table.read(a.record);
-    barrier();
+    sync_hosts();
 
-    auto start = std::chrono::steady_clock::now();
-    run(table, trace);
-    auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::steady_clock::now() - start);
-    barrier();
+    int64_t ns = time_ns([&] { run(table, trace); });
+    sync_hosts();
 
     verify(table, traces);
-    std::printf("%ld\n", ns.count());
+    std::printf("%ld\n", ns);
     unmap_memory();
 }

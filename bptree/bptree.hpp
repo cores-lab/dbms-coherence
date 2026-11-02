@@ -84,7 +84,7 @@ public:
                 if (found)
                 {
                     l.values[pos] = val;
-                    flush(ref, &l.values[pos], sizeof(uint64_t));
+                    flush_node(ref, &l.values[pos], sizeof(uint64_t));
                 }
                 unlock(ref, ver);
                 return found;
@@ -105,11 +105,9 @@ private:
     static constexpr uint32_t MAX_LEAF = 1U << 20;
     static constexpr uint32_t INNER = 1U << 31;
     static constexpr uint32_t NONE = ~0U;
-
-    struct alignas(LINE) Line
-    {
-        uint64_t word;
-    };
+    static constexpr bool SYNC_HW = PLACEMENT >= 1;
+    static constexpr bool LEAF_HW = PLACEMENT >= 2;
+    static constexpr bool INNER_HW = PLACEMENT >= 3;
 
     struct Sync
     {
@@ -160,7 +158,7 @@ private:
 
     static bool in_hw(uint32_t ref)
     {
-        return is_inner(ref) ? PLACEMENT >= 3 : PLACEMENT >= 2;
+        return is_inner(ref) ? INNER_HW : LEAF_HW;
     }
 
     static bool valid(uint32_t ref)
@@ -200,26 +198,10 @@ private:
 
     // ---- sync access (HW or SW) ----
 
-    uint64_t load_sync(Line &line)
-    {
-        if constexpr (PLACEMENT >= 1)
-            return read_now(&line.word);
-        else
-            return invalidate_load(&line.word);
-    }
-
-    void store_sync(Line &line, uint64_t val)
-    {
-        if constexpr (PLACEMENT >= 1)
-            write_now(&line.word, val);
-        else
-            store_flush(&line.word, val);
-    }
-
     uint64_t begin_read(uint32_t ref)
     {
         uint64_t ver;
-        while ((ver = load_sync(sync(ref).ver)) & 1)
+        while ((ver = load_line<SYNC_HW>(sync(ref).ver)) & 1)
             _mm_pause();
 
         if (!in_hw(ref) && _last_seen[sync_idx(ref)] != ver)
@@ -231,35 +213,25 @@ private:
     bool validate(uint32_t ref, uint64_t ver)
     {
         std::atomic_thread_fence(std::memory_order_acquire);
-        if (load_sync(sync(ref).ver) != ver)
+        if (load_line<SYNC_HW>(sync(ref).ver) != ver)
             return false;
         if (!in_hw(ref))
             _last_seen[sync_idx(ref)] = ver;
         return true;
     }
 
-    void peterson_lock(Sync &s)
-    {
-        uint64_t other = 1 - _id;
-        store_sync(s.flag[_id], 1);
-        store_sync(s.turn, other);
-        _mm_mfence();
-        while (load_sync(s.flag[other]) == 1 && load_sync(s.turn) == other)
-            _mm_pause();
-    }
-
     bool lock(uint32_t ref, uint64_t ver)
     {
         Sync &s = sync(ref);
-        if constexpr (PLACEMENT >= 1)
+        if constexpr (SYNC_HW)
             return cas(&s.ver.word, ver, ver + 1);
-        peterson_lock(s);
-        if (load_sync(s.ver) != ver)
+        peterson_lock(s.flag, s.turn, _id);
+        if (load_line<SYNC_HW>(s.ver) != ver)
         {
-            store_sync(s.flag[_id], 0);
+            peterson_unlock(s.flag, _id);
             return false;
         }
-        store_sync(s.ver, ver + 1);
+        store_line<SYNC_HW>(s.ver, ver + 1);
         return true;
     }
 
@@ -267,14 +239,14 @@ private:
     {
         complete_flushes();
         Sync &s = sync(ref);
-        store_sync(s.ver, ver + 2);
-        if constexpr (PLACEMENT == 0)
-            store_sync(s.flag[_id], 0);
+        store_line<SYNC_HW>(s.ver, ver + 2);
+        if constexpr (!SYNC_HW)
+            peterson_unlock(s.flag, _id);
         if (!in_hw(ref))
             _last_seen[sync_idx(ref)] = ver + 2;
     }
 
-    void flush(uint32_t ref, void const *p, size_t bytes)
+    void flush_node(uint32_t ref, void const *p, size_t bytes)
     {
         if (in_hw(ref))
             return;
@@ -293,11 +265,11 @@ private:
 
     bool read_root(uint32_t &ref, uint64_t &ver)
     {
-        ref = static_cast<uint32_t>(load_sync(*_root));
+        ref = static_cast<uint32_t>(load_line<SYNC_HW>(*_root));
         if (!valid(ref))
             return false;
         ver = begin_read(ref);
-        return load_sync(*_root) == ref;
+        return load_line<SYNC_HW>(*_root) == ref;
     }
 
     bool read_child(uint32_t ref, uint64_t ver, uint64_t key, uint32_t &child,
@@ -377,8 +349,8 @@ private:
         l.values[pos] = val;
         l.count = n + 1;
 
-        flush(ref, &l, offsetof(Leaf, keys) + (n + 1) * sizeof(uint64_t));
-        flush(ref, &l.values[pos], (n + 1 - pos) * sizeof(uint64_t));
+        flush_node(ref, &l, offsetof(Leaf, keys) + (n + 1) * sizeof(uint64_t));
+        flush_node(ref, &l.values[pos], (n + 1 - pos) * sizeof(uint64_t));
 
         unlock(ref, ver);
 
@@ -403,15 +375,15 @@ private:
         {
             right = alloc_inner();
             separator = split_inner(inner(ref), inner(right));
-            flush(right, &inner(right), sizeof(Inner));
-            flush(ref, &inner(ref).count, sizeof(uint64_t));
+            flush_node(right, &inner(right), sizeof(Inner));
+            flush_node(ref, &inner(ref).count, sizeof(uint64_t));
         }
         else
         {
             right = alloc_leaf();
             separator = split_leaf(leaf(ref), leaf(right));
-            flush(right, &leaf(right), sizeof(Leaf));
-            flush(ref, &leaf(ref).count, sizeof(uint64_t));
+            flush_node(right, &leaf(right), sizeof(Leaf));
+            flush_node(ref, &leaf(ref).count, sizeof(uint64_t));
         }
 
         if (parent == NONE)
@@ -422,9 +394,9 @@ private:
             n.keys[0] = separator;
             n.children[0] = ref;
             n.children[1] = right;
-            flush(root, &n, sizeof(Inner));
+            flush_node(root, &n, sizeof(Inner));
             complete_flushes();
-            store_sync(*_root, root);
+            store_line<SYNC_HW>(*_root, root);
         }
         else
         {
@@ -466,8 +438,8 @@ private:
         n.keys[pos] = separator;
         n.children[pos + 1] = right;
         n.count = c + 1;
-        flush(ref, &n, offsetof(Inner, keys) + (c + 1) * sizeof(uint64_t));
-        flush(ref, &n.children[pos + 1], (c + 1 - pos) * sizeof(uint32_t));
+        flush_node(ref, &n, offsetof(Inner, keys) + (c + 1) * sizeof(uint64_t));
+        flush_node(ref, &n.children[pos + 1], (c + 1 - pos) * sizeof(uint32_t));
     }
 
     uint32_t alloc_inner()

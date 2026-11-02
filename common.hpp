@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -93,6 +94,59 @@ inline void zero_flush(void *p, size_t bytes)
     flush(p, bytes);
 }
 
+struct alignas(LINE) Line
+{
+    uint64_t word;
+};
+
+// A line in HW memory is accessed with plain atomics, a line in SW memory
+// with invalidated loads and flushed stores.
+template <bool HW>
+uint64_t load_line(Line &line)
+{
+    if constexpr (HW)
+        return read_now(&line.word);
+    else
+        return invalidate_load(&line.word);
+}
+
+template <bool HW>
+void store_line(Line &line, uint64_t val)
+{
+    if constexpr (HW)
+        write_now(&line.word, val);
+    else
+        store_flush(&line.word, val);
+}
+
+// Arrives at barrier `epoch` and waits for the other host. Each host writes
+// only its own line, so no atomic RMW is needed.
+template <bool HW>
+void barrier(Line (&arrived)[2], uint8_t id, uint64_t epoch)
+{
+    store_line<HW>(arrived[id], epoch);
+    while (load_line<HW>(arrived[1 - id]) < epoch)
+        _mm_pause();
+}
+
+// Peterson's lock between the two hosts on SW lines; the mfence orders the
+// announcement before the checks.
+inline void peterson_lock(Line (&flag)[2], Line &turn, uint8_t id)
+{
+    uint64_t other = 1 - id;
+    store_line<false>(flag[id], 1);
+    store_line<false>(turn, other);
+    _mm_mfence();
+    while (load_line<false>(flag[other]) == 1 &&
+           load_line<false>(turn) == other)
+        _mm_pause();
+}
+
+inline void peterson_unlock(Line (&flag)[2], uint8_t id)
+{
+    store_line<false>(flag[id], 0);
+}
+
 // ---- memory ----
 
 #ifdef USE_CXL
@@ -101,12 +155,18 @@ constexpr char const *DEVICE = "/dev/dax0.0";
 constexpr char const *DEVICE = "/dev/shm/mock_dax0.0";
 #endif
 constexpr size_t DEVICE_SIZE = 64ULL << 30;
-constexpr size_t RESERVED = 4096;
+constexpr size_t PAGE = 4096;
+constexpr size_t RESERVED = PAGE;
 constexpr int MEM_NODE = 1;
 constexpr int CPUS[2] = {16, 24};
 
 inline uint8_t *mapping = nullptr;
 inline uint8_t mapping_id;
+
+constexpr size_t page_round(size_t bytes)
+{
+    return (bytes + PAGE - 1) / PAGE * PAGE;
+}
 
 inline void unmap_memory()
 {
@@ -150,6 +210,23 @@ inline void *map_memory(uint8_t id, size_t bytes)
 
 // ---- setup ----
 
+// The host id argument of a bench: "0" or "1".
+inline uint8_t parse_id(char const *arg)
+{
+    BUG_ON((arg[0] != '0' && arg[0] != '1') || arg[1] != '\0');
+    return arg[0] - '0';
+}
+
+template <typename F>
+int64_t time_ns(F &&f)
+{
+    auto start = std::chrono::steady_clock::now();
+    f();
+    auto end = std::chrono::steady_clock::now();
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(end - start)
+        .count();
+}
+
 inline void pin_cpu(uint8_t id)
 {
     cpu_set_t set;
@@ -158,7 +235,8 @@ inline void pin_cpu(uint8_t id)
     BUG_ON(sched_setaffinity(0, sizeof(set), &set) != 0);
 }
 
-inline void barrier()
+// Setup barrier between the two processes, always in SW.
+inline void sync_hosts()
 {
     static uint64_t round = 0;
     BUG_ON(mapping == nullptr);

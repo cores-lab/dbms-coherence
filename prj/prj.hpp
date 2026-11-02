@@ -4,7 +4,6 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <immintrin.h>
 #include <vector>
 
 #include "../common.hpp"
@@ -14,14 +13,6 @@
 #ifndef PLACEMENT
 #define PLACEMENT 3
 #endif
-
-struct Result
-{
-    uint64_t matches = 0;
-    uint64_t checksum = 0; // sum of r.payload + s.payload over the matches
-
-    bool operator==(Result const &) const = default;
-};
 
 class RadixJoin
 {
@@ -78,9 +69,9 @@ public:
     // Joins this host's partitions; both hosts' results add up to the join.
     Result join()
     {
-        Chunk r_in = half(_r_in, _r_rows);
-        Chunk s_in = half(_s_in, _s_rows);
-        if constexpr (PLACEMENT < 3)
+        Chunk r_in = own_half(_r_in, _r_rows);
+        Chunk s_in = own_half(_s_in, _s_rows);
+        if constexpr (!INPUT_HW)
         {
             invalidate(r_in.data, r_in.rows * sizeof(Tuple));
             invalidate(s_in.data, s_in.rows * sizeof(Tuple));
@@ -93,12 +84,12 @@ public:
         for (uint64_t i = 0; i < s_in.rows; ++i)
             ++mine.s[partition(s_in.data[i].key)];
         _ctrl->hist[_id] = mine;
-        if constexpr (PLACEMENT < 1)
+        if constexpr (!CTRL_HW)
             flush(&_ctrl->hist[_id], sizeof(Histogram));
-        barrier();
+        barrier<CTRL_HW>(_ctrl->arrived, _id, ++_epoch);
 
         uint8_t other = 1 - _id;
-        if constexpr (PLACEMENT < 1)
+        if constexpr (!CTRL_HW)
             invalidate(&_ctrl->hist[other], sizeof(Histogram));
         Histogram hist[2];
         hist[_id] = mine;
@@ -124,7 +115,7 @@ public:
         // Pass 1: scatter the own halves into the own chunks, publish them.
         scatter(r_in, r_start[_id], _r_part);
         scatter(s_in, s_start[_id], _s_part);
-        if constexpr (PLACEMENT < 2)
+        if constexpr (!PART_HW)
         {
             for (uint32_t p = 0; p < PARTS; ++p)
             {
@@ -132,7 +123,7 @@ public:
                 flush(_s_part + s_start[_id][p], mine.s[p] * sizeof(Tuple));
             }
         }
-        barrier();
+        barrier<CTRL_HW>(_ctrl->arrived, _id, ++_epoch);
 
         // Pass 2: join the own partitions.
         Result result;
@@ -145,7 +136,7 @@ public:
                 r[t] = {_r_part + r_start[t][p], hist[t].r[p]};
                 s[t] = {_s_part + s_start[t][p], hist[t].s[p]};
             }
-            if constexpr (PLACEMENT < 2)
+            if constexpr (!PART_HW)
             {
                 invalidate(r[other].data, r[other].rows * sizeof(Tuple));
                 invalidate(s[other].data, s[other].rows * sizeof(Tuple));
@@ -165,15 +156,11 @@ public:
     }
 
 private:
-    static constexpr size_t PAGE = 4096;
-    static constexpr uint64_t LINE_TUPLES = LINE / sizeof(Tuple);
+    static constexpr bool CTRL_HW = PLACEMENT >= 1;
+    static constexpr bool PART_HW = PLACEMENT >= 2;
+    static constexpr bool INPUT_HW = PLACEMENT >= 3;
     static constexpr uint32_t MAX_BUCKETS = 1U << 16;
     static constexpr uint32_t NONE = ~0U;
-
-    struct alignas(LINE) Line
-    {
-        uint64_t word;
-    };
 
     struct alignas(LINE) Histogram
     {
@@ -212,29 +199,16 @@ private:
     std::vector<uint32_t> _head;
     std::vector<uint32_t> _next;
 
-    static constexpr size_t page_round(size_t bytes)
-    {
-        return (bytes + PAGE - 1) / PAGE * PAGE;
-    }
-
-    static constexpr uint64_t line_round(uint64_t rows)
-    {
-        return (rows + LINE_TUPLES - 1) / LINE_TUPLES * LINE_TUPLES;
-    }
-
     // Partition buffer: the rows plus up to a line of padding per chunk.
     static constexpr uint64_t capacity(uint64_t rows)
     {
         return rows + 2 * PARTS * (LINE_TUPLES - 1);
     }
 
-    // The own half of an input, split on a line.
-    Chunk half(Tuple *in, uint64_t rows) const
+    Chunk own_half(Tuple *in, uint64_t rows) const
     {
-        uint64_t split = std::min(rows, line_round(rows / 2));
-        if (_id == 0)
-            return {in, split};
-        return {in + split, rows - split};
+        auto [begin, end] = half(rows, _id);
+        return {in + begin, end - begin};
     }
 
     static void scatter(Chunk in, uint64_t const *start, Tuple *out)
@@ -301,29 +275,5 @@ private:
                 }
             }
         }
-    }
-
-    void barrier()
-    {
-        ++_epoch;
-        store_ctrl(_ctrl->arrived[_id], _epoch);
-        while (load_ctrl(_ctrl->arrived[1 - _id]) < _epoch)
-            _mm_pause();
-    }
-
-    static uint64_t load_ctrl(Line &line)
-    {
-        if constexpr (PLACEMENT >= 1)
-            return read_now(&line.word);
-        else
-            return invalidate_load(&line.word);
-    }
-
-    static void store_ctrl(Line &line, uint64_t val)
-    {
-        if constexpr (PLACEMENT >= 1)
-            write_now(&line.word, val);
-        else
-            store_flush(&line.word, val);
     }
 };
