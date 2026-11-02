@@ -11,10 +11,10 @@ WORKLOADS = ["a", "b", "c"]
 WARMUPS = 2
 REPEATS = 10
 TIMEOUT = 3600
+DELAY = 5
 
 HERE = Path(__file__).resolve().parent
 BENCH = str(HERE / "bin" / "bench")
-TRACES = HERE.parent / "YCSB" / "traces"
 
 
 def build(placement):
@@ -35,7 +35,7 @@ def run_once(placement, workload):
             )
         )
         if host == 0:
-            time.sleep(5)
+            time.sleep(DELAY)
 
     ns = []
     for host, proc in enumerate(hosts):
@@ -50,8 +50,6 @@ def run_once(placement, workload):
 
 
 def main():
-    if not (TRACES / "load.bin").exists():
-        sys.exit(f"no traces in {TRACES}, run ../YCSB/gen.py first")
     out_dir = HERE / "data" / time.strftime("%Y%m%d_%H%M%S")
     out_dir.mkdir(parents=True)
 

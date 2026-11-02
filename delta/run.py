@@ -10,6 +10,7 @@ PLACEMENTS = [0, 1, 2, 3, 4]
 WARMUPS = 2
 REPEATS = 10
 TIMEOUT = 3600
+DELAY = 5
 
 HERE = Path(__file__).resolve().parent
 BENCH = str(HERE / "bin" / "bench")
@@ -30,15 +31,13 @@ def run_once(placement):
             )
         )
         if host == 0:
-            time.sleep(5)
+            time.sleep(DELAY)
 
     ns = []
     for host, proc in enumerate(hosts):
         out, _ = proc.communicate(timeout=TIMEOUT)
         if proc.returncode != 0:
-            sys.exit(
-                f"placement {placement} host {host} failed ({proc.returncode})"
-            )
+            sys.exit(f"placement {placement} host {host} failed ({proc.returncode})")
         ns.append(int(out))
     return ns
 

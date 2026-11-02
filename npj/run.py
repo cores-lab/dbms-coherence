@@ -11,10 +11,10 @@ QUERIES = ["q3", "q14"]
 WARMUPS = 2
 REPEATS = 10
 TIMEOUT = 3600
+DELAY = 5
 
 HERE = Path(__file__).resolve().parent
 BENCH = str(HERE / "bin" / "bench")
-RELATIONS = HERE.parent / "TPC-H" / "relations"
 
 
 def build(placement):
@@ -35,7 +35,7 @@ def run_once(placement, query):
             )
         )
         if host == 0:
-            time.sleep(5)
+            time.sleep(DELAY)
 
     ns = []
     for host, proc in enumerate(hosts):
@@ -50,9 +50,6 @@ def run_once(placement, query):
 
 
 def main():
-    for query in QUERIES:
-        if not (RELATIONS / f"{query}_build.bin").exists():
-            sys.exit(f"no {query} relations in {RELATIONS}, run ../TPC-H/gen.py")
     out_dir = HERE / "data" / time.strftime("%Y%m%d_%H%M%S")
     out_dir.mkdir(parents=True)
 
