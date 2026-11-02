@@ -14,7 +14,7 @@ ifdef HOT_FIRST
 CXXFLAGS += -DHOT_FIRST=$(HOT_FIRST)
 endif
 
-bin/bench: bench.cpp table.hpp ../common.hpp ../ycsb/trace.hpp
+bin/bench: bench.cpp table.hpp ../common.hpp ../YCSB/trace.hpp
 	@mkdir -p bin
 	$(CXX) $(CXXFLAGS) -o $@ $< $(LDLIBS)
 

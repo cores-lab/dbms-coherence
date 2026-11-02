@@ -7,13 +7,24 @@
 
 #include "../common.hpp"
 
-constexpr char const *RELATIONS = "../tpch/relations";
+constexpr char const *RELATIONS = "../TPC-H/relations";
 
 struct Tuple
 {
     uint32_t key;
     uint32_t payload;
 };
+
+// murmur3's finalizer
+inline uint32_t hash(uint32_t key)
+{
+    key ^= key >> 16;
+    key *= 0x85EBCA6BU;
+    key ^= key >> 13;
+    key *= 0xC2B2AE35U;
+    key ^= key >> 16;
+    return key;
+}
 
 // Reads the keys of <name>.bin; a tuple's payload is its row number.
 inline std::vector<Tuple> read_relation(std::string const &name)

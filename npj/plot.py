@@ -15,10 +15,10 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-# Rows of R and S per query (../tpch/gen.py at SF 30), and the overflow
+# Rows of R and S per query (../TPC-H/gen.py at SF 30), and the overflow
 # buckets the build uses (deterministic: chains fill each bucket first).
 ROWS = {"q3": (4379440, 97039649), "q14": (6000000, 2245483)}
-OVERFLOW = {"q3": 1345, "q14": 0}
+OVERFLOW = {"q3": 3029, "q14": 19426}
 
 # Bytes by region (layout in npj.hpp): the sync lines (barrier, overflow
 # counts, 1024 lock stripes of 4 lines), the used buckets, the input.

@@ -15,7 +15,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-# Rows of R and S per query (../tpch/gen.py at SF 30).
+# Rows of R and S per query (../TPC-H/gen.py at SF 30).
 ROWS = {"q3": (4379440, 97039649), "q14": (6000000, 2245483)}
 
 # Bytes by region (layout in prj.hpp): the control lines, the partitions and

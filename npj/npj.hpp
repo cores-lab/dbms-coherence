@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "../common.hpp"
-#include "../tpch/relation.hpp"
+#include "../TPC-H/relation.hpp"
 
 // 0: nothing in HW, 1: sync, 2: sync + table, 3: everything.
 #ifndef PLACEMENT
@@ -199,7 +199,7 @@ private:
 
     uint32_t bucket(uint32_t key) const
     {
-        return (key * 0x9E3779B1U) >> _shift;
+        return hash(key) >> _shift;
     }
 
     // Appends t to its bucket's chain under the stripe lock. Each line of the

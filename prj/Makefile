@@ -10,7 +10,7 @@ ifdef PLACEMENT
 CXXFLAGS += -DPLACEMENT=$(PLACEMENT)
 endif
 
-bin/bench: bench.cpp prj.hpp ../common.hpp ../tpch/relation.hpp
+bin/bench: bench.cpp prj.hpp ../common.hpp ../TPC-H/relation.hpp
 	@mkdir -p bin
 	$(CXX) $(CXXFLAGS) -o $@ $< $(LDLIBS)
 

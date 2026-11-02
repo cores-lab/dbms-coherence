@@ -7,7 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "../ycsb/trace.hpp"
+#include "../YCSB/trace.hpp"
 #include "table.hpp"
 
 // 0: records in YCSB load order (a random choice of the CC_H records),

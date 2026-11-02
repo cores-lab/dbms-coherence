@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-#include "../ycsb/trace.hpp"
+#include "../YCSB/trace.hpp"
 #include "bptree.hpp"
 
 uint64_t value_of(uint64_t key) { return ~key; }

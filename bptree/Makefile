@@ -10,7 +10,7 @@ ifdef PLACEMENT
 CXXFLAGS += -DPLACEMENT=$(PLACEMENT)
 endif
 
-bin/bench: bench.cpp bptree.hpp ../common.hpp ../ycsb/trace.hpp
+bin/bench: bench.cpp bptree.hpp ../common.hpp ../YCSB/trace.hpp
 	@mkdir -p bin
 	$(CXX) $(CXXFLAGS) -o $@ $< $(LDLIBS)
 

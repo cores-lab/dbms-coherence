@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "../common.hpp"
-#include "../tpch/relation.hpp"
+#include "../TPC-H/relation.hpp"
 
 // 0: nothing in HW, 1: ctrl, 2: ctrl + partitions, 3: everything.
 #ifndef PLACEMENT
@@ -30,17 +30,6 @@ public:
     static constexpr uint32_t B2 = 6;
     static constexpr uint32_t PARTS = 1U << B1;
     static constexpr uint32_t SUBS = 1U << B2;
-
-    // murmur3's finalizer: TPC-H keys are sparse in their low bits.
-    static uint32_t hash(uint32_t key)
-    {
-        key ^= key >> 16;
-        key *= 0x85EBCA6BU;
-        key ^= key >> 13;
-        key *= 0xC2B2AE35U;
-        key ^= key >> 16;
-        return key;
-    }
 
     static uint32_t partition(uint32_t key)
     {

@@ -4,7 +4,7 @@
 #include <string>
 #include <vector>
 
-#include "../tpch/relation.hpp"
+#include "../TPC-H/relation.hpp"
 #include "prj.hpp"
 
 constexpr uint32_t NONE = ~0U;

@@ -7,7 +7,7 @@
 
 #include "../common.hpp"
 
-constexpr char const *TRACES = "../ycsb/traces";
+constexpr char const *TRACES = "../YCSB/traces";
 
 enum OpType : uint64_t
 {

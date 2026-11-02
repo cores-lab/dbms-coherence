@@ -1,5 +1,5 @@
 bin/
 data/
-ycsb/ycsb-*/
-ycsb/traces/
-tpch/relations/
+YCSB/ycsb-*/
+YCSB/traces/
+TPC-H/relations/
