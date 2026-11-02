@@ -9,11 +9,11 @@ constexpr uint32_t DOMAIN = DeltaMerge::DOMAIN;
 constexpr uint32_t PART_ROWS = DeltaMerge::PART_ROWS;
 constexpr uint32_t MERGES = DeltaMerge::MERGES;
 
-// Both hosts generate both value streams, so each can check its results
-// without the other's private state.
+// Both hosts generate both value streams to check results privately.
 constexpr uint64_t PREFILL_SEED = 0x9E3779B97F4A7C15ULL;
 constexpr uint64_t APPEND_SEED = 0x2545F4914F6CDD1DULL;
 
+// xorshift64
 struct Rng
 {
     uint64_t state;
@@ -51,8 +51,7 @@ std::vector<std::vector<uint32_t>> append_values()
     return parts;
 }
 
-// Host 0: every query returned the count of its generation, i.e. of the
-// prefill rows plus the first `generation` partitions.
+// Host 0: each query counted the rows of its generation.
 void verify_queries(std::vector<DeltaMerge::Query> const &queries,
                     std::vector<uint32_t> const &prefill,
                     std::vector<std::vector<uint32_t>> const &parts)

@@ -7,6 +7,7 @@
 
 uint64_t value_of(uint64_t key) { return ~key; }
 
+// Each host inserts every other load key.
 void prefill(BpTree &tree, std::vector<Op> const &load, uint8_t id)
 {
     for (size_t i = id; i < load.size(); i += 2)
@@ -35,7 +36,7 @@ void run(BpTree &tree, std::vector<Op> const &trace)
     }
 }
 
-// The keys this host inserted: together, the hosts check all keys.
+// Checks the keys this host inserted.
 void verify(BpTree &tree, std::vector<Op> const &load, uint8_t id)
 {
     for (size_t i = id; i < load.size(); i += 2)
@@ -63,6 +64,7 @@ int main(int argc, char **argv)
     prefill(tree, load, id);
     sync_hosts();
 
+    // Warm-up: read every key of the own trace once.
     uint64_t val;
     for (Op const &op : trace)
         tree.lookup(op.key, &val);

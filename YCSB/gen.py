@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""Writes YCSB A/B/C traces to traces/: (type, key) as two uint64 per op."""
 
 import struct
 import subprocess

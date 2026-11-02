@@ -9,8 +9,7 @@
 #include "../YCSB/trace.hpp"
 #include "table.hpp"
 
-// 0: records in YCSB load order (a random choice of the CC_H records),
-// 1: hottest first (the best choice, knowing both traces in advance).
+// 0: records in YCSB load order, 1: hottest records first.
 #ifndef HOT_FIRST
 #define HOT_FIRST 0
 #endif
@@ -26,6 +25,7 @@ struct Access
 
 using Traces = std::array<std::vector<Access>, 2>;
 
+// Rank of each record by its accesses in both traces.
 std::vector<uint32_t> hottest_first(Traces const &traces)
 {
     std::vector<uint64_t> count(RECORDS, 0);
@@ -46,6 +46,7 @@ std::vector<uint32_t> hottest_first(Traces const &traces)
     return rank;
 }
 
+// Both traces as record accesses; each host updates only its own records.
 Traces to_records()
 {
     std::vector<Op> load = read_trace("load.bin");
@@ -124,6 +125,7 @@ int main(int argc, char **argv)
     table.init();
     sync_hosts();
 
+    // Warm-up: read every record of the own trace once.
     for (Access const &a : trace)
         table.read(a.record);
     sync_hosts();

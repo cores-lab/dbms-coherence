@@ -10,12 +10,12 @@
 
 #include "../common.hpp"
 
-// 0: nothing in HW, 1: ctrl, 2: ctrl + partitions,
-// 3: ctrl + partitions + dictionaries, 4: everything.
+// 0: nothing in HW, 1: +ctrl, 2: +partitions, 3: +dictionaries, 4: +ids.
 #ifndef PLACEMENT
 #define PLACEMENT 4
 #endif
 
+// Delta merge of a dictionary-encoded column (Krueger et al., VLDB 2011).
 class DeltaMerge
 {
 public:
@@ -33,8 +33,11 @@ public:
 
     static constexpr size_t footprint()
     {
-        return page_round(sizeof(Ctrl)) + 2 * PART_BYTES + 2 * DICT_BYTES +
-               2 * IDS_BYTES;
+        size_t ctrl = page_round(sizeof(Ctrl));
+        size_t part = 2 * PART_BYTES;
+        size_t dict = 2 * DICT_BYTES;
+        size_t ids = 2 * IDS_BYTES;
+        return ctrl + part + dict + ids;
     }
 
     DeltaMerge(void *base, uint8_t id)
@@ -84,9 +87,7 @@ public:
         store_line<CTRL_HW>(_ctrl->state[part], SEALED);
     }
 
-    // Counts the rows of the published main with values in query_range(g),
-    // where g is the main's generation. Retries if host 1 rewrote the buffer
-    // meanwhile; an older generation is still a consistent main.
+    // Counts the published main's values in query_range; retries if rewritten.
     Query query()
     {
         while (true)
@@ -99,8 +100,7 @@ public:
                 _mm_pause();
                 continue;
             }
-            // Clamped in case the metadata is torn; the version check
-            // catches it.
+            // Clamped against torn metadata; the version check catches it.
             uint32_t rows = std::min<uint64_t>(load_line<CTRL_HW>(meta.rows),
                                                FINAL_ROWS);
             uint32_t n = std::min<uint64_t>(
@@ -163,8 +163,7 @@ public:
         store_line<CTRL_HW>(_ctrl->published, 0);
     }
 
-    // Merges sealed partition m % 2 into the other main buffer, publishes it
-    // and frees the partition.
+    // Merges partition m % 2 into the other main buffer and publishes it.
     void merge(uint32_t m)
     {
         BUG_ON(_id != 1);
@@ -183,14 +182,11 @@ public:
 
         uint32_t next = 1 - _buffer;
         Meta &meta = _ctrl->main[next];
-        // Odd version: readers retry.
         store_line<CTRL_HW>(meta.version, ++_version[next]);
 
         std::atomic_signal_fence(std::memory_order_seq_cst);
 
-        // Step 1: merge the main dictionary with the distinct delta values
-        // (both ascending), recording the new id of every old and delta
-        // value. DOMAIN marks an exhausted input.
+        // Step 1: merge the dictionary with the delta's distinct values.
         uint32_t const *old_dict = _dict[_buffer];
         uint32_t *new_dict = _dict[next];
         uint32_t i = 0;
@@ -233,14 +229,12 @@ public:
         store_line<CTRL_HW>(meta.rows, _rows);
         store_line<CTRL_HW>(meta.dict_size, _dict_size);
         store_line<CTRL_HW>(meta.generation, _generation);
-        store_line<CTRL_HW>(meta.version, ++_version[next]); // even again
+        store_line<CTRL_HW>(meta.version, ++_version[next]);
         store_line<CTRL_HW>(_ctrl->published, next);
         store_line<CTRL_HW>(_ctrl->state[part], FREE);
     }
 
-    // After the run: the published main is the one host 1 built, its
-    // dictionary is strictly ascending, every id is in range, and the decoded
-    // rows have the given value sum.
+    // Host 1, after the run: checks the published main against `sum`.
     void verify(uint64_t sum)
     {
         BUG_ON(_id != 1);
@@ -280,7 +274,6 @@ private:
         SEALED = 1
     };
 
-    // Per main buffer.
     struct Meta
     {
         Line version; // odd while host 1 rewrites the buffer
@@ -289,12 +282,11 @@ private:
         Line generation; // merges behind this main
     };
 
-    // Single-writer handoff flags: a state is set by one host and reset by
-    // the other only after it has seen it, so no lock and no atomic RMW.
+    // Handoff flags with one writer at a time: no lock, no atomic RMW.
     struct Ctrl
     {
         Line state[2];  // per partition: FREE or SEALED
-        Line published; // index of the published main buffer
+        Line published;
         Meta main[2];
     };
 
@@ -316,10 +308,10 @@ private:
     uint32_t _dict_size = 0;
     uint32_t _generation = 0;
     uint64_t _version[2] = {0, 0};
-    std::vector<uint32_t> _delta;        // the sealed partition
-    std::vector<uint64_t> _present;      // bitmap of its distinct values
-    std::vector<uint32_t> _value_to_new; // their ids in the new dictionary
-    std::vector<uint32_t> _old_to_new;   // the new id of every old id
+    std::vector<uint32_t> _delta;
+    std::vector<uint64_t> _present;      // bitmap of the delta's values
+    std::vector<uint32_t> _value_to_new; // their new dictionary ids
+    std::vector<uint32_t> _old_to_new;
 
     static void wait_for(Line &line, uint64_t val)
     {

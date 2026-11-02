@@ -99,8 +99,7 @@ struct alignas(LINE) Line
     uint64_t word;
 };
 
-// A line in HW memory is accessed with plain atomics, a line in SW memory
-// with invalidated loads and flushed stores.
+// HW lines: plain atomics; SW lines: invalidated loads and flushed stores.
 template <bool HW>
 uint64_t load_line(Line &line)
 {
@@ -119,8 +118,7 @@ void store_line(Line &line, uint64_t val)
         store_flush(&line.word, val);
 }
 
-// Arrives at barrier `epoch` and waits for the other host. Each host writes
-// only its own line, so no atomic RMW is needed.
+// Two-host barrier; each host writes only its own line.
 template <bool HW>
 void barrier(Line (&arrived)[2], uint8_t id, uint64_t epoch)
 {
@@ -129,8 +127,7 @@ void barrier(Line (&arrived)[2], uint8_t id, uint64_t epoch)
         _mm_pause();
 }
 
-// Peterson's lock between the two hosts on SW lines; the mfence orders the
-// announcement before the checks.
+// Peterson's lock between the two hosts on SW lines.
 inline void peterson_lock(Line (&flag)[2], Line &turn, uint8_t id)
 {
     uint64_t other = 1 - id;
@@ -177,6 +174,7 @@ inline void unmap_memory()
 #endif
 }
 
+// Maps the pool; host 0 zeroes the used part.
 inline void *map_memory(uint8_t id, size_t bytes)
 {
     BUG_ON(RESERVED + bytes > DEVICE_SIZE);
@@ -210,7 +208,7 @@ inline void *map_memory(uint8_t id, size_t bytes)
 
 // ---- setup ----
 
-// The host id argument of a bench: "0" or "1".
+// Host id argument: "0" or "1".
 inline uint8_t parse_id(char const *arg)
 {
     BUG_ON((arg[0] != '0' && arg[0] != '1') || arg[1] != '\0');
@@ -235,7 +233,7 @@ inline void pin_cpu(uint8_t id)
     BUG_ON(sched_setaffinity(0, sizeof(set), &set) != 0);
 }
 
-// Setup barrier between the two processes, always in SW.
+// Setup barrier between the two hosts, always in SW.
 inline void sync_hosts()
 {
     static uint64_t round = 0;

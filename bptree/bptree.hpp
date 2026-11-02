@@ -9,11 +9,12 @@
 
 #include "../common.hpp"
 
-// 0: nothing in HW, 1: sync, 2: sync + leaves, 3: everything.
+// 0: nothing in HW, 1: +sync, 2: +leaves, 3: +inner.
 #ifndef PLACEMENT
 #define PLACEMENT 3
 #endif
 
+// B+-tree with optimistic lock coupling (Leis et al., DaMoN 2016).
 class BpTree
 {
 public:
@@ -26,6 +27,7 @@ public:
         return root + sync + inner + leaf;
     }
 
+    // Each host allocates nodes from its own half; leaf 0 is the first root.
     BpTree(void *base, uint8_t id)
         : _last_seen((MAX_LEAF + MAX_INNER), ~0ULL), _id(id),
           _leaf_next(id == 0 ? 1 : MAX_LEAF / 2),
@@ -45,6 +47,7 @@ public:
         _leaf = reinterpret_cast<Leaf *>(p);
     }
 
+    // Optimistic read: retries if the leaf changed meanwhile.
     bool lookup(uint64_t key, uint64_t *val)
     {
         while (true)
@@ -69,6 +72,7 @@ public:
         }
     }
 
+    // Updates key in place under the leaf's lock; false if absent.
     bool update(uint64_t key, uint64_t val)
     {
         while (true)
@@ -103,12 +107,13 @@ private:
     static constexpr uint8_t MAX_KEYS = 15;
     static constexpr uint32_t MAX_INNER = 1U << 17;
     static constexpr uint32_t MAX_LEAF = 1U << 20;
-    static constexpr uint32_t INNER = 1U << 31;
+    static constexpr uint32_t INNER = 1U << 31; // marks inner node refs
     static constexpr uint32_t NONE = ~0U;
     static constexpr bool SYNC_HW = PLACEMENT >= 1;
     static constexpr bool LEAF_HW = PLACEMENT >= 2;
     static constexpr bool INNER_HW = PLACEMENT >= 3;
 
+    // Version lock of a node; flag and turn form a Peterson lock in SW.
     struct Sync
     {
         Line ver;
@@ -138,7 +143,7 @@ private:
     Sync *_sync;
     Inner *_inner;
     Leaf *_leaf;
-    std::vector<uint64_t> _last_seen;
+    std::vector<uint64_t> _last_seen; // node versions cached by this host
     uint8_t _id;
     bool _pending_flush = false;
     uint32_t _leaf_next;
@@ -198,6 +203,7 @@ private:
 
     // ---- sync access (HW or SW) ----
 
+    // Waits for an unlocked version; refreshes a SW node whose version changed.
     uint64_t begin_read(uint32_t ref)
     {
         uint64_t ver;
@@ -210,6 +216,7 @@ private:
         return ver;
     }
 
+    // True if the node is unchanged since begin_read.
     bool validate(uint32_t ref, uint64_t ver)
     {
         std::atomic_thread_fence(std::memory_order_acquire);
@@ -220,6 +227,7 @@ private:
         return true;
     }
 
+    // HW: CAS on the version; SW: Peterson lock, then the version check.
     bool lock(uint32_t ref, uint64_t ver)
     {
         Sync &s = sync(ref);
@@ -235,6 +243,7 @@ private:
         return true;
     }
 
+    // Publishes the node's flushes with a new even version.
     void unlock(uint32_t ref, uint64_t ver)
     {
         complete_flushes();
@@ -246,6 +255,7 @@ private:
             _last_seen[sync_idx(ref)] = ver + 2;
     }
 
+    // SW nodes only; fenced by the next unlock.
     void flush_node(uint32_t ref, void const *p, size_t bytes)
     {
         if (in_hw(ref))
@@ -272,6 +282,7 @@ private:
         return load_line<SYNC_HW>(*_root) == ref;
     }
 
+    // Lock coupling: reads the child's version before validating the parent.
     bool read_child(uint32_t ref, uint64_t ver, uint64_t key, uint32_t &child,
                     uint64_t &child_ver)
     {
@@ -301,6 +312,7 @@ private:
 
     // ---- insert ----
 
+    // Splits full nodes on the way down; false means retry.
     bool try_insert(uint64_t key, uint64_t val)
     {
         uint32_t ref;
@@ -357,6 +369,7 @@ private:
         return true;
     }
 
+    // Moves the upper half of a full node to a new right node.
     void split(uint32_t parent, uint64_t parent_ver, uint32_t ref, uint64_t ver)
     {
         if (parent != NONE && !lock(parent, parent_ver))

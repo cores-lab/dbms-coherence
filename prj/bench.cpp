@@ -15,6 +15,7 @@ int main(int argc, char **argv)
     pin_cpu(id);
     std::vector<Tuple> r = read_relation(query + "_build");
     std::vector<Tuple> s = read_relation(query + "_probe");
+    // This host's share: the S rows of its partitions.
     Result want = expected(r, s, [&](uint64_t i) {
         return RadixJoin::partition(s[i].key) / (RadixJoin::PARTS / 2) == id;
     });

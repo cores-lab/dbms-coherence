@@ -8,17 +8,22 @@
 
 #include "../common.hpp"
 
-// Percent of the records (the first ones) in HW-coherent memory.
+// 0 to 100: percent of the records in HW, starting with the first.
 #ifndef PLACEMENT
 #define PLACEMENT 100
 #endif
 
+// YCSB record table (Cooper et al., SoCC 2010) with seqlocked records.
 class Table
 {
 public:
     static constexpr uint32_t RECORDS = 1U << 23;
 
-    static constexpr size_t footprint() { return RECORDS * sizeof(Record); }
+    static constexpr size_t footprint()
+    {
+        size_t records = RECORDS * sizeof(Record);
+        return records;
+    }
 
     Table(void *base, uint8_t id)
         : _records(static_cast<Record *>(base)), _id(id)
@@ -27,6 +32,7 @@ public:
         BUG_ON(reinterpret_cast<uintptr_t>(base) % LINE != 0);
     }
 
+    // Each host writes its own records: those with r % 2 == id.
     void init()
     {
         for (uint32_t r = _id; r < RECORDS; r += 2)
@@ -42,6 +48,7 @@ public:
         _mm_sfence();
     }
 
+    // Seqlock read; the other host's SW records are invalidated first.
     void read(uint32_t r)
     {
         Record &rec = _records[r];
@@ -67,6 +74,7 @@ public:
         }
     }
 
+    // Owner only: odd version while writing, then a flush if SW.
     void update(uint32_t r)
     {
         BUG_ON(r % 2 != _id);
@@ -83,6 +91,7 @@ public:
             flush(&rec, sizeof(Record));
     }
 
+    // After the run: even version, expected updates, intact payload.
     bool check(uint32_t r, uint64_t updates)
     {
         Record &rec = _records[r];
@@ -112,8 +121,7 @@ private:
 
     static bool in_hw(uint32_t r) { return r < HW_RECORDS; }
 
-    // Every payload word holds the record's update count: a torn read shows
-    // mixed counts.
+    // Every payload word holds the update count; torn reads mix counts.
     static bool intact(uint64_t updates, uint64_t const *payload)
     {
         return std::all_of(payload, payload + WORDS,

@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Plots the hash join's coherence legs from a run.py results.csv.
-
-Usage: plot.py data/<time>/results.csv
-"""
+"""Plots the hash join legs. Usage: plot.py data/<time>/results.csv"""
 
 import csv
 import statistics
@@ -15,13 +12,11 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-# Rows of R and S per query (../TPC-H/gen.py at SF 30), and the overflow
-# buckets the build uses (deterministic: chains fill each bucket first).
+# Rows of R and S per query (SF 30) and overflow buckets the build uses.
 ROWS = {"q3": (4379440, 97039649), "q14": (6000000, 2245483)}
 OVERFLOW = {"q3": 3029, "q14": 19426}
 
-# Bytes by region (layout in npj.hpp): the sync lines (barrier, overflow
-# counts, 1024 lock stripes of 4 lines), the used buckets, the input.
+# Bytes by region (layout in npj.hpp).
 SYNC = 4 * 64 + 1024 * 4 * 64
 BUCKETS = 1 << 21
 TUPLE = 8
@@ -39,8 +34,7 @@ def shares(query):
     }
 
 
-# The input is 808 MB for Q3 but 66 MB for Q14, so the placements lie at
-# different shares per query.
+# The inputs differ in size, so the shares differ per query.
 PLACEMENTS = {q: shares(q) for q in ROWS}
 QUERIES = {"q3": "TPC-H Q3 (|R| : |S| = 1 : 22)", "q14": "TPC-H Q14 (1 : 0.37)"}
 COLORS = {"q3": "#e81313", "q14": "#1071e5"}
@@ -96,8 +90,7 @@ def plot(runs, out):
             linewidth=2,
             label=label,
         )
-        # Each query's points sit at its own shares: label them at the
-        # markers. P3 (100%, 1.0) is shared and labelled once below.
+        # Label each query's points at its markers; P3 is shared.
         for p, x, y in zip(ps, xs, ys):
             if p == 3:
                 continue

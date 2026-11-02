@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""Runs the delta merge sweep over all placements."""
 
 import csv
 import subprocess
@@ -10,7 +11,7 @@ PLACEMENTS = [0, 1, 2, 3, 4]
 WARMUPS = 2
 REPEATS = 10
 TIMEOUT = 3600
-DELAY = 5
+DELAY = 5  # host 0 zeroes the shared memory before host 1 starts
 
 HERE = Path(__file__).resolve().parent
 BENCH = str(HERE / "bin" / "bench")

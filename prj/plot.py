@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
-"""Plots the radix join's coherence legs from a run.py results.csv.
-
-Usage: plot.py data/<time>/results.csv
-"""
+"""Plots the radix join legs. Usage: plot.py data/<time>/results.csv"""
 
 import csv
 import statistics
@@ -18,9 +15,7 @@ import matplotlib.pyplot as plt
 # Rows of R and S per query (../TPC-H/gen.py at SF 30).
 ROWS = {"q3": (4379440, 97039649), "q14": (6000000, 2245483)}
 
-# Bytes by region (layout in prj.hpp): the control lines, the partitions and
-# the input. Partitions and input hold the same tuples, so the shares are the
-# same for every query.
+# Bytes by region (layout in prj.hpp); the same shares for every query.
 CTRL = 10 * 64
 TUPLE = 8
 

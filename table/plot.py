@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""Plots the record table legs. Usage: plot.py data/<time>/results.csv"""
 
 import csv
 import statistics

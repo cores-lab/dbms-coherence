@@ -15,6 +15,7 @@ int main(int argc, char **argv)
     pin_cpu(id);
     std::vector<Tuple> r = read_relation(query + "_build");
     std::vector<Tuple> s = read_relation(query + "_probe");
+    // This host's share: its half of S.
     auto [begin, end] = half(s.size(), id);
     Result want =
         expected(r, s, [&](uint64_t i) { return i >= begin && i < end; });

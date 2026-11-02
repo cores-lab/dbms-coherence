@@ -9,11 +9,12 @@
 #include "../common.hpp"
 #include "../TPC-H/relation.hpp"
 
-// 0: nothing in HW, 1: ctrl, 2: ctrl + partitions, 3: everything.
+// 0: nothing in HW, 1: +ctrl, 2: +partitions, 3: +input.
 #ifndef PLACEMENT
 #define PLACEMENT 3
 #endif
 
+// Parallel radix join (Kim et al., VLDB 2009; Balkesen et al., ICDE 2013).
 class RadixJoin
 {
 public:
@@ -95,8 +96,7 @@ public:
         hist[_id] = mine;
         hist[other] = _ctrl->hist[other];
 
-        // Chunks: partition by partition, host 0's then host 1's, each
-        // starting on a line.
+        // Chunk starts: per partition, host 0's then host 1's, line-aligned.
         uint64_t r_start[2][PARTS];
         uint64_t s_start[2][PARTS];
         uint64_t r_end = 0;

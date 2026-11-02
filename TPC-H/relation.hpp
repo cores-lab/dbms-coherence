@@ -74,8 +74,7 @@ inline std::vector<Tuple> read_relation(std::string const &name)
     return tuples;
 }
 
-// The join result over the S rows i with keep(i), from a row index over R's
-// keys. R's keys must be unique.
+// Join result over the S rows i with keep(i); R's keys must be unique.
 template <typename Keep>
 Result expected(std::vector<Tuple> const &r, std::vector<Tuple> const &s,
                 Keep keep)

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""Plots the delta merge leg. Usage: plot.py data/<time>/results.csv"""
 
 import csv
 import statistics
@@ -26,8 +27,7 @@ PLACEMENTS = {
     3: 100 * (CTRL + PART + DICT) / TOTAL,
     4: 100.0,
 }
-# P0, P1 and P2 lie within 3% of the bytes: one label for all three. P3
-# lies 3% right of P2: one row higher.
+# P0 to P2 lie within 3% of the bytes: one label; P3 one row higher.
 LABELS = [("P0–P2", PLACEMENTS[2] / 2, 8), ("P3", PLACEMENTS[3], 18), ("P4", 100.0, 8)]
 COLOR = "#1071e5"
 

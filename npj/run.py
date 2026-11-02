@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""Runs the hash join sweep: placements x TPC-H queries."""
 
 import csv
 import subprocess
@@ -11,7 +12,7 @@ QUERIES = ["q3", "q14"]
 WARMUPS = 2
 REPEATS = 10
 TIMEOUT = 3600
-DELAY = 5
+DELAY = 5  # host 0 zeroes the shared memory before host 1 starts
 
 HERE = Path(__file__).resolve().parent
 BENCH = str(HERE / "bin" / "bench")

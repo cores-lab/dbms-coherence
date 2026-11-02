@@ -22,6 +22,7 @@ struct Op
     uint64_t key;
 };
 
+// Reads a trace of (type, key) operations from YCSB/traces.
 inline std::vector<Op> read_trace(std::string const &name)
 {
     std::string path = std::string(TRACES) + "/" + name;

@@ -10,11 +10,12 @@
 #include "../common.hpp"
 #include "../TPC-H/relation.hpp"
 
-// 0: nothing in HW, 1: sync, 2: sync + table, 3: everything.
+// 0: nothing in HW, 1: +sync, 2: +table, 3: +input.
 #ifndef PLACEMENT
 #define PLACEMENT 3
 #endif
 
+// Non-partitioned hash join (Blanas et al., SIGMOD 2011).
 class HashJoin
 {
 public:
@@ -66,8 +67,7 @@ public:
         flush(_s_in, _s_rows * sizeof(Tuple));
     }
 
-    // Joins the own S half with the table of all of R; both hosts' results
-    // add up to the join.
+    // Probes the own S half against the shared table of all of R.
     Result join()
     {
         auto [r_begin, r_end] = half(_r_rows, _id);
@@ -84,8 +84,7 @@ public:
         store_line<SYNC_HW>(_sync->overflow[_id], _used);
         barrier<SYNC_HW>(_sync->arrived, _id, ++_epoch);
 
-        // Probe: the whole table changed during the build, so invalidate it
-        // once, then read it freely.
+        // Probe: invalidate the table once, then read it without locks.
         if constexpr (!TABLE_HW)
         {
             invalidate(_table, _buckets * sizeof(Bucket));
@@ -123,8 +122,9 @@ private:
     static constexpr bool SYNC_HW = PLACEMENT >= 1;
     static constexpr bool TABLE_HW = PLACEMENT >= 2;
     static constexpr bool INPUT_HW = PLACEMENT >= 3;
-    static constexpr uint64_t POOL_DIV = 16; // overflow buckets per host
+    static constexpr uint64_t POOL_DIV = 16; // pool per host: buckets / 16
 
+    // NPO bucket (Balkesen et al., ICDE 2013): one line, 7 tuples.
     struct alignas(LINE) Bucket
     {
         uint32_t count;
@@ -132,8 +132,7 @@ private:
         Tuple tuples[BUCKET_TUPLES];
     };
 
-    // lock is used if the sync lines are in HW, flag and turn (a Peterson
-    // lock) if they are in SW.
+    // lock in HW; flag and turn form a Peterson lock in SW.
     struct Stripe
     {
         Line lock;
@@ -141,7 +140,7 @@ private:
         Line turn;
     };
 
-    // Single-writer lines except the stripes: no atomic RMW in SW.
+    // One writer per line, except the stripes.
     struct Sync
     {
         Line arrived[2];  // per host: barriers arrived at
@@ -170,8 +169,7 @@ private:
         return hash(key) >> _shift;
     }
 
-    // Appends t to its bucket's chain under the stripe lock. Each line of the
-    // chain is invalidated before it is read and flushed after it is written.
+    // Appends t to its bucket's chain under the stripe lock.
     void insert(Tuple t)
     {
         uint32_t b = bucket(t.key);
@@ -231,8 +229,7 @@ private:
         }
     }
 
-    // The bucket flushes are complete (flush fences), so unlocking publishes
-    // them.
+    // The bucket flushes are already fenced, so unlocking publishes them.
     void unlock(Stripe &s)
     {
         if constexpr (SYNC_HW)
