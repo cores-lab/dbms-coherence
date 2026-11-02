@@ -21,10 +21,10 @@ void run(BpTree &tree, std::vector<Op> const &trace)
         switch (op.type)
         {
         case Read:
-            tree.lookup(op.key, &val);
+            BUG_ON(!tree.lookup(op.key, &val) || val != value_of(op.key));
             break;
         case Update:
-            tree.update(op.key, value_of(op.key));
+            BUG_ON(!tree.update(op.key, value_of(op.key)));
             break;
         case Insert:
             tree.insert(op.key, value_of(op.key));
@@ -35,13 +35,14 @@ void run(BpTree &tree, std::vector<Op> const &trace)
     }
 }
 
-void verify(BpTree &tree, std::vector<Op> const &load)
+// The keys this host inserted: together, the hosts check all keys.
+void verify(BpTree &tree, std::vector<Op> const &load, uint8_t id)
 {
-    for (Op const &op : load)
+    for (size_t i = id; i < load.size(); i += 2)
     {
         uint64_t val;
-        BUG_ON(!tree.lookup(op.key, &val));
-        BUG_ON(val != value_of(op.key));
+        BUG_ON(!tree.lookup(load[i].key, &val));
+        BUG_ON(val != value_of(load[i].key));
     }
 }
 
@@ -70,7 +71,7 @@ int main(int argc, char **argv)
     int64_t ns = time_ns([&] { run(tree, trace); });
     sync_hosts();
 
-    verify(tree, load);
+    verify(tree, load, id);
     std::printf("%ld\n", ns);
     unmap_memory();
 }

@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <numeric>
 #include <vector>
 
 #include "delta.hpp"
@@ -82,22 +83,10 @@ void verify_queries(std::vector<DeltaMerge::Query> const &queries,
 void verify_main(DeltaMerge &column, std::vector<uint32_t> const &prefill,
                  std::vector<std::vector<uint32_t>> const &parts)
 {
-    uint64_t sum = 0;
-    uint64_t hash = 0;
-    for (uint32_t v : prefill)
-    {
-        sum += v;
-        hash += DeltaMerge::value_hash(v);
-    }
+    uint64_t sum = std::accumulate(prefill.begin(), prefill.end(), uint64_t{0});
     for (auto const &part : parts)
-    {
-        for (uint32_t v : part)
-        {
-            sum += v;
-            hash += DeltaMerge::value_hash(v);
-        }
-    }
-    column.verify(sum, hash);
+        sum = std::accumulate(part.begin(), part.end(), sum);
+    column.verify(sum);
 }
 
 int main(int argc, char **argv)

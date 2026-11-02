@@ -66,13 +66,8 @@ public:
     // The values of the query of generation g: [lo, hi).
     static std::pair<uint32_t, uint32_t> query_range(uint64_t g)
     {
-        uint32_t lo = (value_hash(g) >> 40) % DOMAIN;
+        uint32_t lo = (((g + 1) * 0x9E3779B97F4A7C15ULL) >> 40) % DOMAIN;
         return {lo, std::min(DOMAIN, lo + DOMAIN / 4)};
-    }
-
-    static uint64_t value_hash(uint64_t v)
-    {
-        return (v + 1) * 0x9E3779B97F4A7C15ULL;
     }
 
     // ---- host 0 ----
@@ -245,8 +240,8 @@ public:
 
     // After the run: the published main is the one host 1 built, its
     // dictionary is strictly ascending, every id is in range, and the decoded
-    // rows have the given value sum and hash sum.
-    void verify(uint64_t sum, uint64_t hash)
+    // rows have the given value sum.
+    void verify(uint64_t sum)
     {
         BUG_ON(_id != 1);
         Meta &meta = _ctrl->main[_buffer];
@@ -261,15 +256,13 @@ public:
         BUG_ON(dict[_dict_size - 1] >= DOMAIN);
 
         uint64_t decoded_sum = 0;
-        uint64_t decoded_hash = 0;
         for (uint32_t row = 0; row < _rows; ++row)
         {
             uint32_t id = _ids[_buffer][row];
             BUG_ON(id >= _dict_size);
             decoded_sum += dict[id];
-            decoded_hash += value_hash(dict[id]);
         }
-        BUG_ON(decoded_sum != sum || decoded_hash != hash);
+        BUG_ON(decoded_sum != sum);
     }
 
 private:

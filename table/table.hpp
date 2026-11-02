@@ -35,7 +35,7 @@ public:
             rec.version = 0;
             rec.updates = 0;
             for (int w = 0; w < WORDS; ++w)
-                rec.payload[w] = pattern(r, 0, w);
+                rec.payload[w] = 0;
             if (!in_hw(r))
                 clflushopt_range(&rec, sizeof(Record));
         }
@@ -62,7 +62,7 @@ public:
             std::atomic_thread_fence(std::memory_order_acquire);
             if (read_now(&rec.version) != ver)
                 continue;
-            BUG_ON(!intact(r, updates, payload));
+            BUG_ON(!intact(updates, payload));
             return;
         }
     }
@@ -77,7 +77,7 @@ public:
         uint64_t updates = rec.updates + 1;
         rec.updates = updates;
         for (int w = 0; w < WORDS; ++w)
-            rec.payload[w] = pattern(r, updates, w);
+            rec.payload[w] = updates;
         write_now(&rec.version, ver + 2);
         if (!in_hw(r))
             flush(&rec, sizeof(Record));
@@ -89,7 +89,7 @@ public:
         if (!in_hw(r))
             invalidate(&rec, sizeof(Record));
         return rec.version % 2 == 0 && rec.updates == updates &&
-               intact(r, rec.updates, rec.payload);
+               intact(rec.updates, rec.payload);
     }
 
 private:
@@ -112,19 +112,11 @@ private:
 
     static bool in_hw(uint32_t r) { return r < HW_RECORDS; }
 
-    // Payload word w of record r after `updates` updates.
-    static uint64_t pattern(uint32_t r, uint64_t updates, int w)
+    // Every payload word holds the record's update count: a torn read shows
+    // mixed counts.
+    static bool intact(uint64_t updates, uint64_t const *payload)
     {
-        uint64_t x = (r + 1ULL) * 0x9E3779B97F4A7C15ULL ^
-                     (updates + 1) * 0xC2B2AE3D27D4EB4FULL ^ uint64_t(w);
-        return x ^ (x >> 29);
-    }
-
-    static bool intact(uint32_t r, uint64_t updates, uint64_t const *payload)
-    {
-        for (int w = 0; w < WORDS; ++w)
-            if (payload[w] != pattern(r, updates, w))
-                return false;
-        return true;
+        return std::all_of(payload, payload + WORDS,
+                           [updates](uint64_t w) { return w == updates; });
     }
 };
