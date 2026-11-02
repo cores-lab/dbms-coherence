@@ -50,7 +50,7 @@ inline uint64_t read_now(uint64_t *p)
 inline bool cas(uint64_t *p, uint64_t old_val, uint64_t new_val)
 {
     return std::atomic_ref(*p).compare_exchange_strong(old_val, new_val,
-                                                       std::memory_order_acquire, std::memory_order_relaxed);
+        std::memory_order_acquire, std::memory_order_relaxed);
 }
 
 inline void clflushopt_range(void const *p, size_t bytes)
@@ -148,6 +148,8 @@ inline void *map_memory(uint8_t id, size_t bytes)
     return mapping + RESERVED;
 }
 
+// ---- setup ----
+
 inline void pin_cpu(uint8_t id)
 {
     cpu_set_t set;
@@ -155,8 +157,6 @@ inline void pin_cpu(uint8_t id)
     CPU_SET(CPUS[id], &set);
     BUG_ON(sched_setaffinity(0, sizeof(set), &set) != 0);
 }
-
-// ---- barrier ----
 
 inline void barrier()
 {

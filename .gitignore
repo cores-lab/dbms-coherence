@@ -2,3 +2,4 @@ bin/
 data/
 ycsb/ycsb-*/
 ycsb/traces/
+tpch/relations/
