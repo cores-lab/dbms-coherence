@@ -21,6 +21,9 @@ MARKERS = {"load": "o", "hot": "s"}
 ALL_HW = 100
 # Percent of the records in CC_H memory, as in run.py: labelled P0 to P7.
 PLACEMENTS = [0, 1, 5, 10, 25, 50, 75, 100]
+LABELS = [("P0–P2", PLACEMENTS[2] / 2)] + [
+    (f"P{i}", x) for i, x in enumerate(PLACEMENTS) if i >= 3
+]
 
 
 def load(path):
@@ -63,10 +66,19 @@ def plot(runs, out):
             continue
         full = statistics.median(runs[(order, ALL_HW)])
         xs = placements(runs, order)
-        ys = [full / statistics.median(runs[(order, p)]) for p in xs]
-        ax.plot(
+        ns = [runs[(order, p)] for p in xs]
+        ys = [full / statistics.median(n) for n in ns]
+        # Error bars: the slowest and the fastest run.
+        err = [
+            [y - full / max(n) for y, n in zip(ys, ns)],
+            [full / min(n) - y for y, n in zip(ys, ns)],
+        ]
+        ax.errorbar(
             xs,
             ys,
+            yerr=err,
+            capsize=2,
+            elinewidth=1,
             color=COLORS[order],
             marker=MARKERS[order],
             markersize=5,
@@ -74,14 +86,12 @@ def plot(runs, out):
             label=label,
         )
 
-    # P1 lies 1% right of P0: one row higher.
-    for i, p in enumerate(PLACEMENTS):
+    for text, x in LABELS:
         ax.annotate(
-            f"P{i}",
-            (p, 1.0),
-            xytext=(0, 18 if i == 1 else 8),
-            textcoords="offset points",
+            text,
+            (x, 1.10),
             ha="center",
+            va="bottom",
             fontsize=8,
             color="#52514e",
         )
@@ -89,7 +99,7 @@ def plot(runs, out):
     ax.set_xlabel("CC_H share of the table's bytes (%)")
     ax.set_xlim(-3, 103)
     ax.set_ylabel("speed relative to all-HW")
-    ax.set_ylim(0, 1.2)
+    ax.set_ylim(0, 1.15)
     ax.grid(color="#e4e3df", linewidth=0.6)
     ax.set_axisbelow(True)
     for side in ("top", "right"):

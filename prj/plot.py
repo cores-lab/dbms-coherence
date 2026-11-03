@@ -34,11 +34,11 @@ def shares(query):
 
 PLACEMENTS = shares("q3")
 assert all(abs(PLACEMENTS[p] - x) < 0.01 for q in ROWS for p, x in shares(q).items())
-LABELS = [("P0–P1", 0.0), ("P2", PLACEMENTS[2]), ("P3", 100.0)]
 
 QUERIES = {"q3": "TPC-H Q3 (|R| : |S| = 1 : 22)", "q14": "TPC-H Q14 (1 : 0.37)"}
 COLORS = {"q3": "#e81313", "q14": "#1071e5"}
 MARKERS = {"q3": "o", "q14": "s"}
+LABELS = [("P0–P1", 3.0), ("P2", PLACEMENTS[2]), ("P3", 100.0)]
 
 
 def load(path):
@@ -80,10 +80,19 @@ def plot(runs, out):
         full = statistics.median(runs[(3, q)])
         ps = [p for p in PLACEMENTS if (p, q) in runs]
         xs = [PLACEMENTS[p] for p in ps]
-        ys = [full / statistics.median(runs[(p, q)]) for p in ps]
-        ax.plot(
+        ns = [runs[(p, q)] for p in ps]
+        ys = [full / statistics.median(n) for n in ns]
+        # Error bars: the slowest and the fastest run.
+        err = [
+            [y - full / max(n) for y, n in zip(ys, ns)],
+            [full / min(n) - y for y, n in zip(ys, ns)],
+        ]
+        ax.errorbar(
             xs,
             ys,
+            yerr=err,
+            capsize=2,
+            elinewidth=1,
             color=COLORS[q],
             marker=MARKERS[q],
             markersize=5,
@@ -94,10 +103,9 @@ def plot(runs, out):
     for text, x in LABELS:
         ax.annotate(
             text,
-            (x, 1.0),
-            xytext=(0, 8),
-            textcoords="offset points",
+            (x, 1.06),
             ha="center",
+            va="bottom",
             fontsize=8,
             color="#52514e",
         )

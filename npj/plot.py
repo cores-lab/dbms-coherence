@@ -39,6 +39,7 @@ PLACEMENTS = {q: shares(q) for q in ROWS}
 QUERIES = {"q3": "TPC-H Q3 (|R| : |S| = 1 : 22)", "q14": "TPC-H Q14 (1 : 0.37)"}
 COLORS = {"q3": "#e81313", "q14": "#1071e5"}
 MARKERS = {"q3": "o", "q14": "s"}
+LABELS = [("P0–P1", 3.0), ("P3", 100.0)]
 
 
 def load(path):
@@ -80,38 +81,46 @@ def plot(runs, out):
         full = statistics.median(runs[(3, q)])
         ps = [p for p in PLACEMENTS[q] if (p, q) in runs]
         xs = [PLACEMENTS[q][p] for p in ps]
-        ys = [full / statistics.median(runs[(p, q)]) for p in ps]
-        ax.plot(
+        ns = [runs[(p, q)] for p in ps]
+        ys = [full / statistics.median(n) for n in ns]
+        # Error bars: the slowest and the fastest run.
+        err = [
+            [y - full / max(n) for y, n in zip(ys, ns)],
+            [full / min(n) - y for y, n in zip(ys, ns)],
+        ]
+        ax.errorbar(
             xs,
             ys,
+            yerr=err,
+            capsize=2,
+            elinewidth=1,
             color=COLORS[q],
             marker=MARKERS[q],
             markersize=5,
             linewidth=2,
             label=label,
         )
-        # Label each query's points at its markers; P3 is shared.
-        for p, x, y in zip(ps, xs, ys):
-            if p == 3:
-                continue
-            ax.annotate(
-                f"P{p}",
-                (x, y),
-                xytext=(6, -3),
-                textcoords="offset points",
-                fontsize=8,
-                color=COLORS[q],
-            )
+        ax.annotate(
+            "P2",
+            (PLACEMENTS[q][2], full / statistics.median(runs[(2, q)])),
+            xytext=(5, -5),
+            textcoords="offset points",
+            ha="left",
+            va="top",
+            fontsize=8,
+            color=COLORS[q],
+        )
 
-    ax.annotate(
-        "P3",
-        (100.0, 1.0),
-        xytext=(0, 8),
-        textcoords="offset points",
-        ha="center",
-        fontsize=8,
-        color="#52514e",
-    )
+    for text, x in LABELS:
+        ax.annotate(
+            text,
+            (x, 1.06),
+            ha="center",
+            va="bottom",
+            fontsize=8,
+            color="#52514e",
+        )
+
     ax.set_xlabel("CC_H share of the join's bytes (%)")
     ax.set_xlim(-3, 103)
     ax.set_ylabel("speed relative to all-HW")

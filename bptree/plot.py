@@ -37,6 +37,7 @@ WORKLOADS = {
 }
 COLORS = {"a": "#fc9432", "b": "#e81313", "c": "#1071e5"}
 MARKERS = {"a": "s", "b": "o", "c": "^"}
+LABELS = [(f"P{p}", x) for p, x in PLACEMENTS.items()]
 
 
 def load(path):
@@ -80,10 +81,19 @@ def plot(runs, out):
         full = statistics.median(runs[(3, w)])
         ps = [p for p in PLACEMENTS if (p, w) in runs]
         xs = [PLACEMENTS[p] for p in ps]
-        ys = [full / statistics.median(runs[(p, w)]) for p in ps]
-        ax.plot(
+        ns = [runs[(p, w)] for p in ps]
+        ys = [full / statistics.median(n) for n in ns]
+        # Error bars: the slowest and the fastest run.
+        err = [
+            [y - full / max(n) for y, n in zip(ys, ns)],
+            [full / min(n) - y for y, n in zip(ys, ns)],
+        ]
+        ax.errorbar(
             xs,
             ys,
+            yerr=err,
+            capsize=2,
+            elinewidth=1,
             color=COLORS[w],
             marker=MARKERS[w],
             markersize=5,
@@ -91,13 +101,12 @@ def plot(runs, out):
             label=label,
         )
 
-    for p, x in PLACEMENTS.items():
+    for text, x in LABELS:
         ax.annotate(
-            f"P{p}",
-            (x, 1.0),
-            xytext=(0, 8),
-            textcoords="offset points",
+            text,
+            (x, 1.06),
             ha="center",
+            va="bottom",
             fontsize=8,
             color="#52514e",
         )

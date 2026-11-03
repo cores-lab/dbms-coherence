@@ -27,9 +27,8 @@ PLACEMENTS = {
     3: 100 * (CTRL + PART + DICT) / TOTAL,
     4: 100.0,
 }
-# P0 to P2 lie within 3% of the bytes: one label; P3 one row higher.
-LABELS = [("P0–P2", PLACEMENTS[2] / 2, 8), ("P3", PLACEMENTS[3], 18), ("P4", 100.0, 8)]
 COLOR = "#1071e5"
+LABELS = [("P0–P3", PLACEMENTS[3] / 2), ("P4", 100.0)]
 
 
 def load(path):
@@ -64,16 +63,32 @@ def plot(runs, out):
     full = statistics.median(runs[4])
     ps = [p for p in PLACEMENTS if p in runs]
     xs = [PLACEMENTS[p] for p in ps]
-    ys = [full / statistics.median(runs[p]) for p in ps]
-    ax.plot(xs, ys, color=COLOR, marker="o", markersize=5, linewidth=2)
+    ns = [runs[p] for p in ps]
+    ys = [full / statistics.median(n) for n in ns]
+    # Error bars: the slowest and the fastest run.
+    err = [
+        [y - full / max(n) for y, n in zip(ys, ns)],
+        [full / min(n) - y for y, n in zip(ys, ns)],
+    ]
+    ax.errorbar(
+        xs,
+        ys,
+        yerr=err,
+        capsize=2,
+        elinewidth=1,
+        color=COLOR,
+        marker="o",
+        markersize=5,
+        linewidth=2,
+        label="delta merge",
+    )
 
-    for text, x, dy in LABELS:
+    for text, x in LABELS:
         ax.annotate(
             text,
-            (x, 1.0),
-            xytext=(0, dy),
-            textcoords="offset points",
+            (x, 1.06),
             ha="center",
+            va="bottom",
             fontsize=8,
             color="#52514e",
         )
@@ -81,11 +96,12 @@ def plot(runs, out):
     ax.set_xlabel("CC_H share of the column's bytes (%)")
     ax.set_xlim(-3, 103)
     ax.set_ylabel("speed relative to all-HW")
-    ax.set_ylim(0, 1.2)
+    ax.set_ylim(0, 1.15)
     ax.grid(color="#e4e3df", linewidth=0.6)
     ax.set_axisbelow(True)
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
+    ax.legend(frameon=False, fontsize=7.5, loc="lower right")
     fig.tight_layout()
     fig.savefig(out, dpi=200)
     print(f"\nwrote {out}")
