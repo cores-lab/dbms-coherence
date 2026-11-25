@@ -12,6 +12,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+plt.rcParams.update({"font.size": 6, "pdf.fonttype": 42, "ps.fonttype": 42})
+
 # Nodes the tree uses after the prefill with the 2^23 YCSB load keys.
 LEAVES = 790700
 INNERS = 82300
@@ -31,13 +33,13 @@ PLACEMENTS = {
     3: 100.0,
 }
 WORKLOADS = {
-    "a": "YCSB-A (50% upd.)",
-    "b": "YCSB-B (5% upd.)",
-    "c": "YCSB-C (read only)",
+    "a": "YCSB-A",
+    "b": "YCSB-B",
+    "c": "YCSB-C",
 }
 COLORS = {"a": "#fc9432", "b": "#e81313", "c": "#1071e5"}
 MARKERS = {"a": "s", "b": "o", "c": "^"}
-LABELS = [(f"P{p}", x) for p, x in PLACEMENTS.items()]
+LABELS = [("P0", 0.0), ("P1", PLACEMENTS[1]), ("P2–P3", 100.0)]
 
 
 def load(path):
@@ -54,50 +56,42 @@ def load(path):
 
 def print_table(runs):
     print(
-        "| workload | placement | CC_H % | median ms | min–max ms | rel. to all-HW |"
+        "| workload | placement | CC_H % | mean ms | min–max ms | rel. to all-HW |"
     )
     print("|---|---|---|---|---|---|")
     for w in WORKLOADS:
         if (3, w) not in runs:
             continue
-        full = statistics.median(runs[(3, w)])
+        full = statistics.mean(runs[(3, w)])
         for p in PLACEMENTS:
             if (p, w) not in runs:
                 continue
             ns = runs[(p, w)]
-            med = statistics.median(ns)
+            avg = statistics.mean(ns)
             print(
-                f"| {w} | {p} | {PLACEMENTS[p]:.1f} | {med / 1e6:.1f} | "
+                f"| {w} | {p} | {PLACEMENTS[p]:.1f} | {avg / 1e6:.1f} | "
                 f"{min(ns) / 1e6:.1f}–"
-                f"{max(ns) / 1e6:.1f} | {full / med:.3f} |"
+                f"{max(ns) / 1e6:.1f} | {full / avg:.3f} |"
             )
 
 
-def plot(runs, out):
-    fig, ax = plt.subplots(figsize=(4.6, 3.5))
+def plot(runs):
+    fig, ax = plt.subplots(figsize=(1.45, 1.35))
     for w, label in WORKLOADS.items():
         if (3, w) not in runs:
             continue
-        full = statistics.median(runs[(3, w)])
+        full = statistics.mean(runs[(3, w)])
         ps = [p for p in PLACEMENTS if (p, w) in runs]
         xs = [PLACEMENTS[p] for p in ps]
         ns = [runs[(p, w)] for p in ps]
-        ys = [full / statistics.median(n) for n in ns]
-        # Error bars: the slowest and the fastest run.
-        err = [
-            [y - full / max(n) for y, n in zip(ys, ns)],
-            [full / min(n) - y for y, n in zip(ys, ns)],
-        ]
-        ax.errorbar(
+        ys = [full / statistics.mean(n) for n in ns]
+        ax.plot(
             xs,
             ys,
-            yerr=err,
-            capsize=2,
-            elinewidth=1,
             color=COLORS[w],
             marker=MARKERS[w],
-            markersize=5,
-            linewidth=2,
+            markersize=2.5,
+            linewidth=1.0,
             label=label,
         )
 
@@ -105,24 +99,24 @@ def plot(runs, out):
         ax.annotate(
             text,
             (x, 1.06),
-            ha="center",
+            ha="left" if x < 30 else "right" if x > 90 else "center",
             va="bottom",
-            fontsize=8,
+            fontsize=5,
             color="#52514e",
         )
 
-    ax.set_xlabel("CC_H share of the B+-tree's bytes (%)")
+    ax.set_xlabel("$CC_H$ share of bytes (%)")
     ax.set_xlim(-3, 103)
-    ax.set_ylabel("speed relative to all-HW")
+    ax.set_ylabel("speed rel. to full $CC_H$")
     ax.set_ylim(0, 1.15)
+    ax.set_yticks([0, 0.2, 0.4, 0.6, 0.8, 1.0])
     ax.grid(color="#e4e3df", linewidth=0.6)
     ax.set_axisbelow(True)
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
-    ax.legend(frameon=False, fontsize=7.5, loc="lower right")
+    ax.legend(frameon=False, fontsize=5, loc="lower right")
     fig.tight_layout()
-    fig.savefig(out, dpi=200)
-    print(f"\nwrote {out}")
+    fig.savefig("bptree.pdf")
 
 
 def main():
@@ -131,7 +125,7 @@ def main():
     path = Path(sys.argv[1])
     runs = load(path)
     print_table(runs)
-    plot(runs, path.parent / "leg.png")
+    plot(runs)
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@
 #include "../YCSB/trace.hpp"
 #include "table.hpp"
 
-// 0: records in YCSB load order, 1: hottest records first.
+// 0: records in YCSB load order (uninformed), 1: hottest records first.
 #ifndef HOT_FIRST
 #define HOT_FIRST 0
 #endif

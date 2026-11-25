@@ -12,6 +12,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+plt.rcParams.update({"font.size": 6, "pdf.fonttype": 42, "ps.fonttype": 42})
+
 # Rows of R and S per query (SF 30) and overflow buckets the build uses.
 ROWS = {"q3": (4379440, 97039649), "q14": (6000000, 2245483)}
 OVERFLOW = {"q3": 3029, "q14": 19426}
@@ -36,10 +38,10 @@ def shares(query):
 
 # The inputs differ in size, so the shares differ per query.
 PLACEMENTS = {q: shares(q) for q in ROWS}
-QUERIES = {"q3": "TPC-H Q3 (|R| : |S| = 1 : 22)", "q14": "TPC-H Q14 (1 : 0.37)"}
+QUERIES = {"q3": "TPC-H Q3", "q14": "TPC-H Q14"}
 COLORS = {"q3": "#e81313", "q14": "#1071e5"}
 MARKERS = {"q3": "o", "q14": "s"}
-LABELS = [("P0–P1", 3.0), ("P3", 100.0)]
+LABELS = [("P0–P1", 0.0), ("P3", 100.0)]
 
 
 def load(path):
@@ -55,59 +57,51 @@ def load(path):
 
 
 def print_table(runs):
-    print("| query | placement | CC_H % | median ms | min–max ms | rel. to all-HW |")
+    print("| query | placement | CC_H % | mean ms | min–max ms | rel. to all-HW |")
     print("|---|---|---|---|---|---|")
     for q in QUERIES:
         if (3, q) not in runs:
             continue
-        full = statistics.median(runs[(3, q)])
+        full = statistics.mean(runs[(3, q)])
         for p, x in PLACEMENTS[q].items():
             if (p, q) not in runs:
                 continue
             ns = runs[(p, q)]
-            med = statistics.median(ns)
+            avg = statistics.mean(ns)
             print(
-                f"| {q} | {p} | {x:.2f} | {med / 1e6:.1f} | "
+                f"| {q} | {p} | {x:.2f} | {avg / 1e6:.1f} | "
                 f"{min(ns) / 1e6:.1f}–"
-                f"{max(ns) / 1e6:.1f} | {full / med:.3f} |"
+                f"{max(ns) / 1e6:.1f} | {full / avg:.3f} |"
             )
 
 
-def plot(runs, out):
-    fig, ax = plt.subplots(figsize=(4.6, 3.5))
+def plot(runs):
+    fig, ax = plt.subplots(figsize=(1.45, 1.35))
     for q, label in QUERIES.items():
         if (3, q) not in runs:
             continue
-        full = statistics.median(runs[(3, q)])
+        full = statistics.mean(runs[(3, q)])
         ps = [p for p in PLACEMENTS[q] if (p, q) in runs]
         xs = [PLACEMENTS[q][p] for p in ps]
         ns = [runs[(p, q)] for p in ps]
-        ys = [full / statistics.median(n) for n in ns]
-        # Error bars: the slowest and the fastest run.
-        err = [
-            [y - full / max(n) for y, n in zip(ys, ns)],
-            [full / min(n) - y for y, n in zip(ys, ns)],
-        ]
-        ax.errorbar(
+        ys = [full / statistics.mean(n) for n in ns]
+        ax.plot(
             xs,
             ys,
-            yerr=err,
-            capsize=2,
-            elinewidth=1,
             color=COLORS[q],
             marker=MARKERS[q],
-            markersize=5,
-            linewidth=2,
+            markersize=2.5,
+            linewidth=1.0,
             label=label,
         )
         ax.annotate(
             "P2",
-            (PLACEMENTS[q][2], full / statistics.median(runs[(2, q)])),
+            (PLACEMENTS[q][2], full / statistics.mean(runs[(2, q)])),
             xytext=(5, -5),
             textcoords="offset points",
             ha="left",
             va="top",
-            fontsize=8,
+            fontsize=5,
             color=COLORS[q],
         )
 
@@ -115,24 +109,24 @@ def plot(runs, out):
         ax.annotate(
             text,
             (x, 1.06),
-            ha="center",
+            ha="left" if x < 10 else "right" if x > 90 else "center",
             va="bottom",
-            fontsize=8,
+            fontsize=5,
             color="#52514e",
         )
 
-    ax.set_xlabel("CC_H share of the join's bytes (%)")
+    ax.set_xlabel("$CC_H$ share of bytes (%)")
     ax.set_xlim(-3, 103)
-    ax.set_ylabel("speed relative to all-HW")
+    # The y-label is on the first panel (bptree) only.
     ax.set_ylim(0, 1.15)
+    ax.set_yticks([0, 0.2, 0.4, 0.6, 0.8, 1.0])
     ax.grid(color="#e4e3df", linewidth=0.6)
     ax.set_axisbelow(True)
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
-    ax.legend(frameon=False, fontsize=7.5, loc="lower right")
+    ax.legend(frameon=False, fontsize=5, loc="lower right")
     fig.tight_layout()
-    fig.savefig(out, dpi=200)
-    print(f"\nwrote {out}")
+    fig.savefig("npj.pdf")
 
 
 def main():
@@ -141,7 +135,7 @@ def main():
     path = Path(sys.argv[1])
     runs = load(path)
     print_table(runs)
-    plot(runs, path.parent / "leg.png")
+    plot(runs)
 
 
 if __name__ == "__main__":

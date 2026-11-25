@@ -12,6 +12,8 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+plt.rcParams.update({"font.size": 6, "pdf.fonttype": 42, "ps.fonttype": 42})
+
 # Bytes by region (layout in delta.hpp).
 CTRL = 11 * 64
 PART = 2 * (1 << 20) * 4
@@ -28,7 +30,7 @@ PLACEMENTS = {
     4: 100.0,
 }
 COLOR = "#1071e5"
-LABELS = [("P0–P3", PLACEMENTS[3] / 2), ("P4", 100.0)]
+LABELS = [("P0–P3", 0.0), ("P4", 100.0)]
 
 
 def load(path):
@@ -43,43 +45,35 @@ def load(path):
 
 
 def print_table(runs):
-    print("| placement | CC_H % | median ms | min–max ms | rel. to all-HW |")
+    print("| placement | CC_H % | mean ms | min–max ms | rel. to all-HW |")
     print("|---|---|---|---|---|")
-    full = statistics.median(runs[4])
+    full = statistics.mean(runs[4])
     for p in PLACEMENTS:
         if p not in runs:
             continue
         ns = runs[p]
-        med = statistics.median(ns)
+        avg = statistics.mean(ns)
         print(
-            f"| {p} | {PLACEMENTS[p]:.4f} | {med / 1e6:.1f} | "
+            f"| {p} | {PLACEMENTS[p]:.4f} | {avg / 1e6:.1f} | "
             f"{min(ns) / 1e6:.1f}–{max(ns) / 1e6:.1f} | "
-            f"{full / med:.3f} |"
+            f"{full / avg:.3f} |"
         )
 
 
-def plot(runs, out):
-    fig, ax = plt.subplots(figsize=(4.6, 3.5))
-    full = statistics.median(runs[4])
+def plot(runs):
+    fig, ax = plt.subplots(figsize=(1.45, 1.35))
+    full = statistics.mean(runs[4])
     ps = [p for p in PLACEMENTS if p in runs]
     xs = [PLACEMENTS[p] for p in ps]
     ns = [runs[p] for p in ps]
-    ys = [full / statistics.median(n) for n in ns]
-    # Error bars: the slowest and the fastest run.
-    err = [
-        [y - full / max(n) for y, n in zip(ys, ns)],
-        [full / min(n) - y for y, n in zip(ys, ns)],
-    ]
-    ax.errorbar(
+    ys = [full / statistics.mean(n) for n in ns]
+    ax.plot(
         xs,
         ys,
-        yerr=err,
-        capsize=2,
-        elinewidth=1,
         color=COLOR,
         marker="o",
-        markersize=5,
-        linewidth=2,
+        markersize=2.5,
+        linewidth=1.0,
         label="delta merge",
     )
 
@@ -87,24 +81,24 @@ def plot(runs, out):
         ax.annotate(
             text,
             (x, 1.06),
-            ha="center",
+            ha="left" if x < 10 else "right" if x > 90 else "center",
             va="bottom",
-            fontsize=8,
+            fontsize=5,
             color="#52514e",
         )
 
-    ax.set_xlabel("CC_H share of the column's bytes (%)")
+    ax.set_xlabel("$CC_H$ share of bytes (%)")
     ax.set_xlim(-3, 103)
-    ax.set_ylabel("speed relative to all-HW")
+    # The y-label is on the first panel (bptree) only.
     ax.set_ylim(0, 1.15)
+    ax.set_yticks([0, 0.2, 0.4, 0.6, 0.8, 1.0])
     ax.grid(color="#e4e3df", linewidth=0.6)
     ax.set_axisbelow(True)
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
-    ax.legend(frameon=False, fontsize=7.5, loc="lower right")
+    ax.legend(frameon=False, fontsize=5, loc="lower right")
     fig.tight_layout()
-    fig.savefig(out, dpi=200)
-    print(f"\nwrote {out}")
+    fig.savefig("delta.pdf")
 
 
 def main():
@@ -115,7 +109,7 @@ def main():
     if 4 not in runs:
         sys.exit("no all-HW runs (placement 4) in the CSV")
     print_table(runs)
-    plot(runs, path.parent / "leg.png")
+    plot(runs)
 
 
 if __name__ == "__main__":

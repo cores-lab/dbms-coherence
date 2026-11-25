@@ -12,18 +12,18 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+plt.rcParams.update({"font.size": 6, "pdf.fonttype": 42, "ps.fonttype": 42})
+
 ORDERS = {
-    "load": "YCSB load order (random choice)",
-    "hot": "hottest first (best choice)",
+    "load": "uninformed",
+    "hot": "hottest first",
 }
 COLORS = {"load": "#1071e5", "hot": "#e81313"}
 MARKERS = {"load": "o", "hot": "s"}
 ALL_HW = 100
 # Percent of the records in CC_H memory, as in run.py: labelled P0 to P7.
 PLACEMENTS = [0, 1, 5, 10, 25, 50, 75, 100]
-LABELS = [("P0–P2", PLACEMENTS[2] / 2)] + [
-    (f"P{i}", x) for i, x in enumerate(PLACEMENTS) if i >= 3
-]
+LABELS = [("P0–P3", 0.0)] + [(f"P{i}", x) for i, x in enumerate(PLACEMENTS) if i >= 4]
 
 
 def load(path):
@@ -43,46 +43,38 @@ def placements(runs, order):
 
 
 def print_table(runs):
-    print("| order | CC_H % | median ms | min–max ms | rel. to all-HW |")
+    print("| order | CC_H % | mean ms | min–max ms | rel. to all-HW |")
     print("|---|---|---|---|---|")
     for order in ORDERS:
         if (order, ALL_HW) not in runs:
             continue
-        full = statistics.median(runs[(order, ALL_HW)])
+        full = statistics.mean(runs[(order, ALL_HW)])
         for p in placements(runs, order):
             ns = runs[(order, p)]
-            med = statistics.median(ns)
+            avg = statistics.mean(ns)
             print(
-                f"| {order} | {p} | {med / 1e6:.1f} | "
+                f"| {order} | {p} | {avg / 1e6:.1f} | "
                 f"{min(ns) / 1e6:.1f}–{max(ns) / 1e6:.1f} | "
-                f"{full / med:.3f} |"
+                f"{full / avg:.3f} |"
             )
 
 
-def plot(runs, out):
-    fig, ax = plt.subplots(figsize=(4.6, 3.5))
+def plot(runs):
+    fig, ax = plt.subplots(figsize=(1.45, 1.35))
     for order, label in ORDERS.items():
         if (order, ALL_HW) not in runs:
             continue
-        full = statistics.median(runs[(order, ALL_HW)])
+        full = statistics.mean(runs[(order, ALL_HW)])
         xs = placements(runs, order)
         ns = [runs[(order, p)] for p in xs]
-        ys = [full / statistics.median(n) for n in ns]
-        # Error bars: the slowest and the fastest run.
-        err = [
-            [y - full / max(n) for y, n in zip(ys, ns)],
-            [full / min(n) - y for y, n in zip(ys, ns)],
-        ]
-        ax.errorbar(
+        ys = [full / statistics.mean(n) for n in ns]
+        ax.plot(
             xs,
             ys,
-            yerr=err,
-            capsize=2,
-            elinewidth=1,
             color=COLORS[order],
             marker=MARKERS[order],
-            markersize=5,
-            linewidth=2,
+            markersize=2.5,
+            linewidth=1.0,
             label=label,
         )
 
@@ -90,24 +82,24 @@ def plot(runs, out):
         ax.annotate(
             text,
             (x, 1.10),
-            ha="center",
+            ha="left" if x < 30 else "right" if x > 90 else "center",
             va="bottom",
-            fontsize=8,
+            fontsize=5,
             color="#52514e",
         )
 
-    ax.set_xlabel("CC_H share of the table's bytes (%)")
+    ax.set_xlabel("$CC_H$ share of bytes (%)")
     ax.set_xlim(-3, 103)
-    ax.set_ylabel("speed relative to all-HW")
+    # The y-label is on the first panel (bptree) only.
     ax.set_ylim(0, 1.15)
+    ax.set_yticks([0, 0.2, 0.4, 0.6, 0.8, 1.0])
     ax.grid(color="#e4e3df", linewidth=0.6)
     ax.set_axisbelow(True)
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
-    ax.legend(frameon=False, fontsize=7.5, loc="lower right")
+    ax.legend(frameon=False, fontsize=5, loc="center", bbox_to_anchor=(0.48, 0.6), handlelength=1.5)
     fig.tight_layout()
-    fig.savefig(out, dpi=200)
-    print(f"\nwrote {out}")
+    fig.savefig("table.pdf")
 
 
 def main():
@@ -116,7 +108,7 @@ def main():
     path = Path(sys.argv[1])
     runs = load(path)
     print_table(runs)
-    plot(runs, path.parent / "leg.png")
+    plot(runs)
 
 
 if __name__ == "__main__":
