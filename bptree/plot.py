@@ -37,7 +37,7 @@ WORKLOADS = {
     "b": "YCSB-B",
     "c": "YCSB-C",
 }
-COLORS = {"a": "#fc9432", "b": "#e81313", "c": "#1071e5"}
+COLORS = {"a": "#009E73", "b": "#D55E00", "c": "#0072B2"}
 MARKERS = {"a": "s", "b": "o", "c": "^"}
 LABELS = [("P0", 0.0), ("P1", PLACEMENTS[1]), ("P2–P3", 100.0)]
 

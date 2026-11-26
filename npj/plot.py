@@ -39,7 +39,7 @@ def shares(query):
 # The inputs differ in size, so the shares differ per query.
 PLACEMENTS = {q: shares(q) for q in ROWS}
 QUERIES = {"q3": "TPC-H Q3", "q14": "TPC-H Q14"}
-COLORS = {"q3": "#e81313", "q14": "#1071e5"}
+COLORS = {"q3": "#D55E00", "q14": "#0072B2"}
 MARKERS = {"q3": "o", "q14": "s"}
 LABELS = [("P0–P1", 0.0), ("P3", 100.0)]
 

@@ -18,7 +18,7 @@ ORDERS = {
     "load": "uninformed",
     "hot": "hottest first",
 }
-COLORS = {"load": "#1071e5", "hot": "#e81313"}
+COLORS = {"load": "#0072B2", "hot": "#D55E00"}
 MARKERS = {"load": "o", "hot": "s"}
 ALL_HW = 100
 # Percent of the records in CC_H memory, as in run.py: labelled P0 to P7.

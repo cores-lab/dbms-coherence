@@ -3,3 +3,4 @@ data/
 YCSB/ycsb-*/
 YCSB/traces/
 TPC-H/relations/
+*.pdf

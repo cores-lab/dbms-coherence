@@ -29,7 +29,7 @@ PLACEMENTS = {
     3: 100 * (CTRL + PART + DICT) / TOTAL,
     4: 100.0,
 }
-COLOR = "#1071e5"
+COLOR = "#0072B2"
 LABELS = [("P0–P3", 0.0), ("P4", 100.0)]
 
 
